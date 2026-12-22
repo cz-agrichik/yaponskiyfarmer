@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+# картинки, которые присылает Claude
+Claude outputs/

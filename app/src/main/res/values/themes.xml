@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the window before the first picture: the sky, not a white flash -->
+    <color name="sky">#FFCFEAF2</color>
+    <color name="icon_back">#FFFFC4D4</color>
+    <style name="Theme.Farmer" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sky</item>
+    </style>
+</resources>
