@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -26,10 +27,10 @@ import androidx.compose.ui.unit.sp
 import angr.yaponskiyfarmer.core.art.Art
 import angr.yaponskiyfarmer.core.art.Person
 import angr.yaponskiyfarmer.core.learn.*
+import angr.yaponskiyfarmer.core.school.Lessons
 import angr.yaponskiyfarmer.core.write.Grade
-import angr.yaponskiyfarmer.core.write.Judge
 import angr.yaponskiyfarmer.core.write.Shapes
-import angr.yaponskiyfarmer.core.write.Verdict
+import angr.yaponskiyfarmer.core.write.Writing
 import kotlinx.coroutines.delay
 
 /** The table of an alphabet: what is known, the next lesson; a tap on a sign opens its page. */
@@ -44,7 +45,10 @@ fun AlphabetScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(Pink
     }
     val row = Kana.nextRow(a, s)
     val due = Kana.due(a, s, System.currentTimeMillis()).size
-    Candy({ m.startKana(a) }, Modifier.padding(top = 10.dp).widthIn(max = 480.dp).fillMaxWidth(), if (row.isEmpty() && due == 0) Leaf else Pink, if (row.isEmpty() && due == 0) LeafDark else PinkDark) {
+    // a lesson goes before this row
+    val lesson = if (due == 0) Kana.waits(a, s)?.let { Lessons.byId.getValue(it) } else null
+    if (lesson != null) Candy({ if (lesson.open(s)) m.openLesson(lesson.id) else m.openSchool() }, Modifier.padding(top = 10.dp).widthIn(max = 480.dp).fillMaxWidth(), Gold, GoldDark) { Label(Texts.lessonFirst(lesson), 17.sp, bold = true, color = Color.White, align = TextAlign.Center) }
+    else Candy({ m.startKana(a) }, Modifier.padding(top = 10.dp).widthIn(max = 480.dp).fillMaxWidth(), if (row.isEmpty() && due == 0) Leaf else Pink, if (row.isEmpty() && due == 0) LeafDark else PinkDark) {
         Label(Texts.kanaButton(row.map { it.text }, due), 18.sp, bold = true, color = Color.White, align = TextAlign.Center)
     }
     Column(Modifier.weight(1f).widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -62,7 +66,8 @@ fun AlphabetScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(Pink
 @Composable
 private fun SignCell(m: GameModel, x: Sign, modifier: Modifier) {
     val level = m.save.signs[x.text]?.level ?: 0
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(if (level == 0) Paper else Leaf.copy(alpha = .14f + .13f * level).let { it.over(Paper) }).clickable(role = Role.Button) { m.openSign(x.text) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val open = level > 0 || Course.open(x, m.save)   // its lesson goes first
+    Column(modifier.alpha(if (open) 1f else .45f).clip(RoundedCornerShape(14.dp)).background(if (level == 0) Paper else Leaf.copy(alpha = .14f + .13f * level).let { it.over(Paper) }).clickable(enabled = open, role = Role.Button) { m.openSign(x.text) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Label(x.text, 26.sp, color = if (level == 0) InkSoft else Ink)
         Label(x.sound, 13.sp, bold = true, color = if (level == 0) InkSoft else LeafDark)
     }
@@ -79,7 +84,7 @@ fun Hint(text: String, modifier: Modifier = Modifier) = Text(buildAnnotatedStrin
 @Composable
 fun SignScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().background(PinkSoft).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     val x = Kana.byText.getValue(text)
-    val list = Kana.of(x.alphabet)
+    val list = Kana.of(x.alphabet).filter { it.text == text || it.text in m.save.signs || Course.open(it, m.save) }
     val i = list.indexOf(x)
     Header("$text — ${x.ask}", { m.back() }, m.save.signs[text]?.let { Texts.level(it.level) } ?: Texts.notMet) {
         list.getOrNull(i - 1)?.let { b -> RoundButton("‹") { m.turnSign(b.text) } }
@@ -99,8 +104,7 @@ fun SignScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().backg
             }
             when (way) {
                 0 -> { StrokeMovie(shape, Modifier.widthIn(max = 320.dp).fillMaxWidth()); if (m.voice.ready) SoundButton { m.voice.say(text) } }
-                1 -> { var round by remember { mutableIntStateOf(0) }; key(round) { Tracing(x) { again -> Candy({ round++ }, Modifier.fillMaxWidth(), if (again) Leaf else Sky, if (again) LeafDark else SkyDark) { Label(Texts.onceMore, 17.sp, bold = true, color = Color.White) } } } }
-                else -> { var round by remember { mutableIntStateOf(0) }; key(round) { FromMemory(x, {}) { v, _ -> if (v != null) Candy({ round++ }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label(Texts.onceMore, 17.sp, bold = true, color = Color.White) } } } }
+                else -> { var round by remember(way) { mutableIntStateOf(0) }; key(way, round) { Writer(x, guide = way == 1) { end -> if (end != null) Candy({ round++ }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label(Texts.onceMore, 17.sp, bold = true, color = Color.White) } } } }
             }
             x.hint?.let { Hint(it) }
             if (x.kind == KanaKind.VOICED) Hint(Texts.voicedAbout)
@@ -110,47 +114,25 @@ fun SignScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().backg
 
 // ---------------------------------------------------------------- writing
 
-/** Over the grey sign, stroke by stroke; a wrong stroke goes out, after three tries the pad helps. [foot] gets true when all is done. */
-@Composable
-private fun Tracing(x: Sign, onDone: () -> Unit = {}, foot: @Composable (Boolean) -> Unit) {
-    val shape = Shapes.of(x.text[0])!!
-    val drawing = remember { Drawing() }
-    var passed by remember { mutableIntStateOf(0) }
-    var tries by remember { mutableIntStateOf(0) }
-    var say by remember { mutableStateOf<String?>(null) }
-    val over = passed == shape.strokes.size
-    WritePad(drawing, Modifier.widthIn(max = 320.dp).fillMaxWidth(), enabled = !over, model = shape, passed = passed) { s ->
-        val wrong = Judge.traced(s, x.text[0], passed)
-        if (wrong == null || tries >= 2) { passed++; tries = 0; say = null; if (passed == shape.strokes.size) onDone() } else { tries++; say = Texts.traceRemark(wrong) }
-        drawing.clear()
-    }
-    Label(if (over) Texts.traced else say ?: Texts.strokeOf(passed + 1, shape.strokes.size), 16.sp, bold = true, color = if (over) LeafDark else if (say != null) Red else InkSoft, align = TextAlign.Center)
-    foot(over)
-}
+/** How the writing of a sign ended. */
+enum class End(val right: Boolean) { FINE(true), FAIR(true), WRONG(false), FORGOT(false) }
+private fun endOf(w: Writing) = when (w.grade) { Grade.FINE -> End.FINE; Grade.FAIR -> End.FAIR; Grade.WRONG -> End.WRONG }
 
-/** From memory. The check comes by itself soon after the last stroke, or by the button. [foot] gets the verdict (null — still drawing). */
+/** A sign written stroke by stroke: over the grey one ([guide]) or from memory. [onEnd] is called once; [foot] gets null while the sign isn't finished. */
 @Composable
-private fun FromMemory(x: Sign, onVerdict: (Verdict) -> Unit, foot: @Composable (Verdict?, forgot: Boolean) -> Unit) {
-    val shape = Shapes.of(x.text[0])!!
-    val drawing = remember { Drawing() }
-    var verdict by remember { mutableStateOf<Verdict?>(null) }
+private fun Writer(x: Sign, guide: Boolean, onEnd: (End) -> Unit = {}, foot: @Composable (End?) -> Unit) {
+    var w by remember { mutableStateOf(Writing(x.text[0])) }
     var forgot by remember { mutableStateOf(false) }
-    fun check() { if (verdict == null) verdict = Judge.look(drawing.strokes.toList(), x.text[0]).also(onVerdict) }
-    val count = drawing.strokes.size
-    val busy = drawing.now.isNotEmpty()
-    LaunchedEffect(count, busy) { if (!busy && count >= shape.strokes.size && verdict == null) { delay(900); check() } }
-    val v = verdict
-    if (forgot) StrokeMovie(shape, Modifier.widthIn(max = 320.dp).fillMaxWidth())
-    else WritePad(drawing, Modifier.widthIn(max = 320.dp).fillMaxWidth(), enabled = v == null, answer = if (v == null) null else shape, tint = when (v?.grade) { null -> Ink; Grade.WRONG -> Red; else -> Ink })
-    if (v == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Candy({ drawing.undo() }, Modifier.weight(1f), Sky, SkyDark, enabled = count > 0) { Label(Texts.undo, 15.sp, bold = true, color = Color.White) }
-        if (count == 0) Candy({ forgot = true; check() }, Modifier.weight(1f), Color(0xFFB7A8BF), Color(0xFF94859D)) { Label(Texts.forgot, 15.sp, bold = true, color = Color.White) }
-        else Candy({ check() }, Modifier.weight(1f), Leaf, LeafDark) { Label(Texts.check, 15.sp, bold = true, color = Color.White) }
-    } else {
-        Label(if (forgot) Texts.lookAgain else Texts.grade(v), 19.sp, bold = true, color = when (v.grade) { Grade.FINE -> LeafDark; Grade.FAIR -> GoldDark; Grade.WRONG -> Red }, align = TextAlign.Center)
-        if (!forgot) for (r in v.remarks) Label(Texts.remark(r), 15.sp, align = TextAlign.Center)
-    }
-    foot(v, forgot)
+    val end = if (forgot) End.FORGOT else if (w.over) endOf(w) else null
+    val pad = Modifier.widthIn(max = 320.dp).fillMaxWidth()
+    if (forgot) StrokeMovie(w.shape, pad) else WritePad(w, guide, pad) { w = it; if (it.over) onEnd(endOf(it)) }
+    val remark = w.remark
+    Label(
+        when { end != null -> if (guide) Texts.traced else Texts.end(end); remark != null -> Texts.remark(remark) + if (w.show && !guide) " " + Texts.shown else ""; else -> Texts.strokeOf(w.passed + 1, w.shape.strokes.size, guide || w.show) },
+        if (end != null) 19.sp else 16.sp, bold = true, color = if (end != null) { if (guide || end.right) LeafDark else Red } else if (remark != null) Red else InkSoft, align = TextAlign.Center,
+    )
+    if (end == null && !guide) Candy({ forgot = true; onEnd(End.FORGOT) }, Modifier.widthIn(max = 220.dp).fillMaxWidth(), Color(0xFFB7A8BF), Color(0xFF94859D)) { Label(Texts.forgot, 15.sp, bold = true, color = Color.White) }
+    foot(end)
 }
 
 // ---------------------------------------------------------------- the round
@@ -196,7 +178,7 @@ private fun MeetCard(m: GameModel, c: SignCard.Meet) {
 @Composable
 private fun TraceCard(m: GameModel, c: SignCard.Trace) {
     Label(Texts.trace(c.sign.ask), 20.sp, bold = true, align = TextAlign.Center)
-    Tracing(c.sign, { m.voice.say(c.sign.text) }) { over -> if (over) { LaunchedEffect(Unit) { delay(1500); m.nextSign(c) }; Next(m, c, color = Leaf, dark = LeafDark) } }
+    Writer(c.sign, guide = true, { m.voice.say(c.sign.text) }) { end -> if (end != null) { LaunchedEffect(Unit) { delay(1500); m.nextSign(c) }; Next(m, c, color = Leaf, dark = LeafDark) } }
 }
 
 @Composable
@@ -204,10 +186,10 @@ private fun WriteCard(m: GameModel, c: SignCard.Write) {
     LaunchedEffect(Unit) { m.voice.say(c.sign.text) }
     Label(Texts.write, 15.sp, bold = true, color = Pink)
     Label(c.sign.ask, 40.sp, bold = true)
-    FromMemory(c.sign, { v -> m.answerSign(v.right) }) { v, _ ->
-        if (v != null) {
-            if (v.grade == Grade.FINE) LaunchedEffect(Unit) { delay(1500); m.nextSign(c) }
-            Next(m, c, color = if (v.right) Leaf else Pink, dark = if (v.right) LeafDark else PinkDark)
+    Writer(c.sign, guide = false, { m.answerSign(it.right) }) { end ->
+        if (end != null) {
+            if (end == End.FINE) LaunchedEffect(Unit) { delay(1500); m.nextSign(c) }
+            Next(m, c, color = if (end.right) Leaf else Pink, dark = if (end.right) LeafDark else PinkDark)
         }
     }
 }
@@ -249,8 +231,5 @@ private fun ColumnScope.KanaSummary(m: GameModel) = Column(Modifier.weight(1f).w
         val words = remember { Words.n5.filter { w -> Kana.readable(w.kana, m.save) && w.kana.length > 1 && m.newSigns.any { it.text in w.kana } }.take(4) }
         if (words.isNotEmpty()) { Label(Texts.canRead, 16.sp, color = InkSoft); for (w in words) Label("${w.kana} — ${w.kiriji}, ${w.ru}", 17.sp, align = TextAlign.Center) }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Candy({ m.startKana(m.alphabet) }, Modifier.weight(1f), Sky, SkyDark) { Label(Texts.again, 17.sp, bold = true, color = Color.White) }
-        Candy({ m.home() }, Modifier.weight(1f)) { Label(Texts.toFarm, 17.sp, bold = true, color = Color.White) }
-    }
+    NextButtons(m)
 }

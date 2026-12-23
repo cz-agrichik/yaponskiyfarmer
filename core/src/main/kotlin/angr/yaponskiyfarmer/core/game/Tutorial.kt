@@ -1,21 +1,24 @@
 package angr.yaponskiyfarmer.core.game
 
+import angr.yaponskiyfarmer.core.learn.Strand
+
 /**
  * «Первые шаги»: grandma shows the farm. A step is done when the thing itself is done — not when a button in the lesson is pressed;
  * what was done ahead of time counts at once. [note] — there is nothing to do, only «Понятно».
  */
 object Tutorial {
     enum class Step(val reward: Int, val note: Boolean = false) {
-        SOW(1), KANA(2), RAIN(2), HARVEST(3), SELL(2), OPEN(2), LEARN(2), BOOKS(0, note = true), HELP(3), GOAL(0, note = true)
+        SOW(1), SCHOOL(2), KANA(2), RAIN(2), HARVEST(3), ORDER(2), LAND(1), BUILD(1), MISSION(0, note = true), PLAN(0, note = true), HELP(3), GOAL(0, note = true)
     }
     /** Where the arrow points. */
-    enum class Target { EMPTY_PLOT, RIPE_PLOT, CLOSED_PLOT, KANA, LEARN, RAIN, SELL, BOOKS, HELP, WORDS }
+    enum class Target { EMPTY_PLOT, RIPE_PLOT, CLOSED_PLOT, BARE_PLOT, STUDY, RAIN, ORDERS, MISSION, SCHOOL, HELP }
 
     /** Save.tutorial: not offered yet / passed or skipped; between them — the step's number. */
     const val NEW = -1
     const val OVER = 100
-    /** Questions in the first round of words, signs in the first round of the alphabet. */
-    const val FIRST_ROUND = 4
+    /** The lesson after which the first letters may come. */
+    const val FIRST_LESSON = "hiragana"
+    /** Signs in the first round of the alphabet. */
     const val FIRST_SIGNS = 2
 
     fun step(s: Save): Step? = Step.entries.getOrNull(s.tutorial)
@@ -24,14 +27,16 @@ object Tutorial {
         val looks = s.plots.indices.map { Farm.look(s, it, now) }
         return when (step) {
             Step.SOW -> s.harvests > 0 || Look.EMPTY !in looks
-            Step.KANA -> s.signs.isNotEmpty()
-            Step.LEARN -> s.words.isNotEmpty()
+            // a new game after the player has chosen what to study: what isn't studied isn't asked
+            Step.SCHOOL -> FIRST_LESSON in s.lessons || !s.learns(Strand.IDEAS)
+            Step.KANA -> s.signs.isNotEmpty() || !s.learns(Strand.HIRAGANA)
             Step.RAIN -> s.rains > 0 || s.harvests > 0 || (Look.GROWING !in looks && Look.RIPE in looks)   // got ripe by itself — no rain needed
             Step.HARVEST -> s.harvests > 0 && Look.RIPE !in looks
-            Step.SELL -> s.sold > 0
-            Step.OPEN -> s.bought > 0
+            Step.ORDER -> s.deliveries > 0
+            Step.LAND -> s.bought > 0
+            Step.BUILD -> s.plots.count { it.bed != null } > Balance.START_PLOTS
             Step.HELP -> s.helpSeen
-            Step.BOOKS, Step.GOAL -> false
+            Step.MISSION, Step.PLAN, Step.GOAL -> false
         }
     }
 
@@ -60,21 +65,33 @@ object Tutorial {
 
     fun target(s: Save, now: Long): Target? = when (step(s)) {
         Step.SOW -> Target.EMPTY_PLOT
-        Step.KANA -> Target.KANA
-        Step.LEARN -> Target.LEARN
-        Step.RAIN -> if (s.koto < Balance.RAIN_KOTO) Target.KANA else if (Farm.growing(s, now) == 0) Target.EMPTY_PLOT else Target.RAIN
-        Step.HARVEST -> if (s.plots.indices.any { Farm.look(s, it, now) == Look.RIPE }) Target.RIPE_PLOT else if (Farm.growing(s, now) == 0) Target.EMPTY_PLOT else null
-        Step.SELL -> if (s.rice > 0) Target.SELL else null
-        Step.OPEN -> if (s.koto >= Balance.plotKoto(s.bought) || s.coins >= Balance.plotCoins(s.bought)) Target.CLOSED_PLOT else Target.KANA
-        Step.BOOKS -> Target.BOOKS
+        Step.SCHOOL, Step.KANA -> Target.STUDY
+        Step.RAIN -> if (s.koto < Balance.RAIN_KOTO) Target.STUDY else if (Farm.growing(s, now) == 0) Target.EMPTY_PLOT else Target.RAIN
+        Step.HARVEST -> field(s, now)
+        Step.ORDER -> if (s.orders.any { Orders.ready(s, it, now) }) Target.ORDERS else field(s, now)
+        Step.LAND -> if (s.koto >= Balance.landKoto(s.bought) || s.coins >= Balance.landCoins(s.bought)) Target.CLOSED_PLOT else Target.STUDY
+        Step.BUILD -> when {
+            s.plots.none { it.open && it.bed == null } -> Target.CLOSED_PLOT   // a bed was sold and the land is all taken — or none was bought
+            s.coins >= Crop.RICE.bed -> Target.BARE_PLOT
+            s.orders.any { Orders.ready(s, it, now) } -> Target.ORDERS
+            else -> field(s, now)
+        }
+        Step.MISSION -> Target.MISSION
+        Step.PLAN -> Target.SCHOOL
         Step.HELP -> Target.HELP
-        Step.GOAL -> Target.WORDS
+        Step.GOAL -> null
         null -> null
+    }
+
+    /** The work on the field: harvest, sow — or wait. */
+    private fun field(s: Save, now: Long): Target? {
+        val looks = s.plots.indices.map { Farm.look(s, it, now) }
+        return if (Look.RIPE in looks) Target.RIPE_PLOT else if (Look.EMPTY in looks) Target.EMPTY_PLOT else null
     }
 
     /** The square the arrow stands on: the nearest of its kind to the middle of the field. */
     fun square(s: Save, t: Target?, now: Long): Int? {
-        val look = when (t) { Target.EMPTY_PLOT -> Look.EMPTY; Target.RIPE_PLOT -> Look.RIPE; Target.CLOSED_PLOT -> Look.CLOSED; else -> return null }
+        val look = when (t) { Target.EMPTY_PLOT -> Look.EMPTY; Target.RIPE_PLOT -> Look.RIPE; Target.CLOSED_PLOT -> Look.CLOSED; Target.BARE_PLOT -> Look.BARE; else -> return null }
         return s.plots.indices.filter { Farm.look(s, it, now) == look }.minByOrNull { val u = it % Field.SIZE - 2.6; val v = it / Field.SIZE - 2.5; u * u + v * v }
     }
 }

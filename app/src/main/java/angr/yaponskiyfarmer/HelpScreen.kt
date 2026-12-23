@@ -39,7 +39,7 @@ import angr.yaponskiyfarmer.core.read.Script
 private val Cream = Color(0xFFFFF8EC)
 private val Card = Color.White
 
-/** «Рисопедия»: the contents with a search ([id] null) or one article. The texts are in core/help. */
+/** The player's cheat sheet (Help.NAME): the contents with a search ([id] null) or one article. The texts are in core/help. */
 @Composable
 fun HelpScreen(m: GameModel, id: String?) = Column(Modifier.fillMaxSize().background(Cream).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     val a = id?.let { Help.article(it) }
@@ -48,7 +48,7 @@ fun HelpScreen(m: GameModel, id: String?) = Column(Modifier.fillMaxSize().backgr
 
 @Composable
 private fun ColumnScope.Contents(m: GameModel) {
-    Header(Help.NAME, { m.back() }) { Face(Person.GRANNY, happy = true, size = 48.dp, back = Color(0xFFEDE4F5)) }
+    Header(Help.NAME, { m.back() }) { Face(Person.GIRL, happy = true, size = 48.dp, back = Color(0xFFFFD9E3)) }
     var query by rememberSaveable { mutableStateOf("") }
     BasicTextField(query, { query = it }, Modifier.padding(top = 10.dp).widthIn(max = 640.dp).fillMaxWidth().clip(CircleShape).background(Card).padding(18.dp, 12.dp), singleLine = true,
         textStyle = TextStyle(fontFamily = Rounded, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Ink),

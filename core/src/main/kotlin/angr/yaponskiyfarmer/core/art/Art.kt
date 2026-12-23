@@ -1,6 +1,7 @@
 package angr.yaponskiyfarmer.core.art
 
 import angr.yaponskiyfarmer.core.game.Balance
+import angr.yaponskiyfarmer.core.game.Crop
 import kotlin.math.max
 
 /**
@@ -8,64 +9,80 @@ import kotlin.math.max
  * and in SpriteDraw.kt; the game itself only knows the names.
  */
 object Art {
-    private const val BACK = .95f     // the strip of grass around the field: at the back — for the people and the trees
+    /** The trodden yard around the field: at the back — for the people and the trees. */
+    const val EDGE = -.95f
     const val FRONT = .4f
-    const val EDGE = -BACK
-    const val DEEP = 12f
+    private val ROWS = listOf(-.27f, 0f, .27f)   // the rows on a square
 
     // ---------------------------------------------------------------- the field
 
-    val ground = sprite {
+    /** The yard and the place of the field on the ground: flat, level with everything around. */
+    val yard = sprite {
         val n = Balance.FIELD
         val a = EDGE; val b = n + FRONT
-        poly(0x7DB65B, Iso.p(a - .12, b + .2, -DEEP - 5), Iso.p(b + .2, b + .2, -DEEP - 5), Iso.p(b + .2, a - .12, -DEEP - 5), Iso.p(a, a), alpha = .45f)
-        poly(0xB98A64, Iso.p(a, b), Iso.p(b, b), Iso.p(b, b, -DEEP), Iso.p(a, b, -DEEP))
-        poly(0x9C7050, Iso.p(b, b), Iso.p(b, a), Iso.p(b, a, -DEEP), Iso.p(b, b, -DEEP))
-        poly(0xA8D977, Iso.p(a, a), Iso.p(b, a), Iso.p(b, b), Iso.p(a, b))
-        poly(0x97CC68, Iso.p(0, 0), Iso.p(n, 0), Iso.p(n, n), Iso.p(0, n))
+        poly(0xB9DD8C, Iso.p(a, a + .25), Iso.p(a + .25, a), Iso.p(b - .25, a), Iso.p(b, a + .25), Iso.p(b, b - .25), Iso.p(b - .25, b), Iso.p(a + .25, b), Iso.p(a, b - .25))
+        poly(0xE0C79A, Iso.p(3.35, -1.2), Iso.p(5.75, -1.2), Iso.p(5.6, -.08), Iso.p(3.5, -.08))        // the truck stands here
+        poly(0xE0C79A, Iso.p(-.62, .5), Iso.p(-.2, .5), Iso.p(-.2, 5.2), Iso.p(-.55, 5.0))              // the path along the field
+        poly(0x9CCB6E, Iso.p(0, 0), Iso.p(n, 0), Iso.p(n, n), Iso.p(0, n))
     }
 
-    /** A square not opened yet; three kinds, so that the meadow isn't a wallpaper. */
+    /** Land not bought yet, run wild; three kinds, so that it isn't a wallpaper. */
     val meadow: List<Sprite> = List(3) { kind ->
         sprite {
-            tile(.03f, 0xA5D873)
-            for ((x, y) in listOf(-14 to -4, 12 to 6, 2 to -10, -4 to 9)) stroke(0x83BE58, 1.6, "M$x ${y}q-2-3-2-6M$x ${y}q2-3 3-5")
+            tile(.02f, 0x8FC562)
+            stroke(0x6FAE4C, 2, listOf(-18 to -1, -9 to -9, 2 to -13, 12 to -7, 20 to 1, -10 to 4, 3 to 0, 11 to 8, 0 to 13).joinToString("") { (x, y) -> "M$x ${y}q-2-5-4-9M$x ${y}q0-6 1-11M$x ${y}q3-4 5-8" })
             when (kind) {
-                0 -> { flower(14, -5, 0xFFFFFF); flower(-8, 6, 0xFFD6E2) }
-                1 -> { ellipse(0xC9CFC9, 10, 3, 6, 4); ellipse(0xDDE2DD, 9, 1.5, 4, 2.2) }
-                else -> flower(-12, -2, 0xFFE27A)
+                0 -> { flower(14, -6, 0xFFFFFF); flower(-8, 7, 0xFFD6E2) }
+                1 -> { ellipse(0xB9C0BA, 9, 3, 8, 5.4); ellipse(0xD6DCD7, 7.5, 1, 5.4, 3) }
+                else -> { flower(-13, -1, 0xFFE27A); flower(6, -8, 0xFFE27A) }
             }
         }
     }
     private fun SpriteBuilder.flower(x: Int, y: Int, c: Int) {
-        for ((a, b) in listOf(-2.4 to -.6, 2.4 to -.6, -1.4 to 2.0, 1.4 to 2.0, 0.0 to -2.4)) ellipse(c, x + a, y + b, 1.7)
+        ellipses(c, listOf(-2.4 to -.6, 2.4 to -.6, -1.4 to 2.0, 1.4 to 2.0, 0.0 to -2.4).map { (a, b) -> floatArrayOf(x + a.toFloat(), y + b.toFloat(), 1.7f, 1.7f) })
         ellipse(0xF5B83D, x, y, 1.3)
     }
 
-    /** An open plot: a flooded paddy with low banks. */
-    val paddy = sprite {
-        tile(.03f, 0xA37C58); tile(.09f, 0x8A6647)
-        at(0, 1.4) { tile(.13f, 0x86CBE0) }
-        stroke(0xB9E6F2, 1.4, "M-12-3q5-2 9 0M4 5q5-2 9 0")
+    /** Land bought, nothing built: mown, with a peg in each corner. */
+    val bare = sprite {
+        tile(.02f, 0x9CCB6E); tile(.05f, 0xC9E79B)
+        stroke(0xB2D983, 2, "M-14 0h5M4-6h5M6 7h5M-6 9h4")
+        for ((a, b) in listOf(-.36f to -.36f, .36f to -.36f, -.36f to .36f, .36f to .36f)) { val (x, y) = Iso.p(a, b); stroke(0xA9744A, 2.6, "M$x ${y}V${y - 6}"); stroke(0xD79A67, 1.2, "M$x ${y - 1}V${y - 6}") }
+    }
+
+    /** What the crops grow in. */
+    val bed: Map<Crop, Sprite> = mapOf(
+        // a flooded paddy with low banks
+        Crop.RICE to sprite {
+            tile(.03f, 0xA37C58); tile(.09f, 0x8A6647)
+            at(0, 1.4) { tile(.13f, 0x86CBE0) }
+            stroke(0xB9E6F2, 1.4, "M-12-3q5-2 9 0M4 5q5-2 9 0")
+        },
+        Crop.DAIKON to ridges(0xB98A5E, 0x9A6F49, 0xCFA376),
+        Crop.STRAWBERRY to ridges(0xA97C58, 0x8A6245, 0xE9D9A0),
+    )
+    val paddy get() = bed.getValue(Crop.RICE)
+    private fun ridges(soil: Int, furrow: Int, top: Int) = sprite {
+        tile(.03f, soil); tile(.07f, furrow)
+        for (r in ROWS) {
+            poly(soil, Iso.p(-.42, r - .13), Iso.p(.42, r - .13), Iso.p(.42, r + .13), Iso.p(-.42, r + .13))
+            poly(top, Iso.p(-.4, r - .1, 2.5), Iso.p(.4, r - .1, 2.5), Iso.p(.4, r + .08, 2.5), Iso.p(-.4, r + .08, 2.5))
+        }
     }
     private fun SpriteBuilder.tile(inset: Float, c: Int) {
         val a = .5f - inset
         poly(c, Iso.p(-a, -a), Iso.p(a, -a), Iso.p(a, a), Iso.p(-a, a))
     }
 
-    /** The rice from sprouts to harvest: 0…4 (4 — ripe). */
-    val rice: List<Sprite> = List(5) { stage ->
-        val h = floatArrayOf(5f, 11f, 18f, 22f, 23f)[stage]
-        val back = intArrayOf(0x6CBF62, 0x55AE58, 0x459C50, 0x6BAA4C, 0xD9A62E)[stage]
-        val front = intArrayOf(0x8AD676, 0x6FC765, 0x5CB65B, 0x8FC458, 0xF2C94A)[stage]
-        sprite {
-            val rows = listOf(-.27f, 0f, .27f)
-            for (sum in listOf(-2, -1, 0, 1, 2)) for (i in 0..2) {   // from the far stalks to the near ones
-                val j = sum + 2 - i
-                if (j !in 0..2) continue
-                val (x, y) = Iso.p(rows[i], rows[j])
-                val w = 3f + h * .22f
-                at(x, y + 1.5f) {
+    /** What grows, from sprouts to harvest: 0…4 (4 — ripe). */
+    val plants: Map<Crop, List<Sprite>> = mapOf(
+        Crop.RICE to List(5) { stage ->
+            val h = floatArrayOf(5f, 11f, 18f, 22f, 23f)[stage]
+            val back = intArrayOf(0x6CBF62, 0x55AE58, 0x459C50, 0x6BAA4C, 0xD9A62E)[stage]
+            val front = intArrayOf(0x8AD676, 0x6FC765, 0x5CB65B, 0x8FC458, 0xF2C94A)[stage]
+            sprite {
+                everywhere(ROWS) {
+                    val w = 3f + h * .22f
                     stroke(back, 1.8, "M0 0Q-1 ${-h * .6f} ${-w} ${-h * .8f}M0 0Q1 ${-h * .6f} $w ${-h * .8f}")
                     stroke(front, 2, "M0 0V${-h}M0 0Q-.5 ${-h * .5f} ${-w * .5f} ${-h * .95f}M0 0Q.5 ${-h * .5f} ${w * .5f} ${-h * .95f}")
                     if (stage == 3) for (s in listOf(-1, 1)) stroke(0xD6DE84, 2.6, "M${s * w * .5f} ${-h * .95f}q${s * 2} -2 ${s * 3} 2")
@@ -75,9 +92,43 @@ object Art {
                     }
                 }
             }
-        }
+        },
+        // the leaves grow, then the white shoulders come out of the ground
+        Crop.DAIKON to List(5) { stage ->
+            val h = floatArrayOf(4f, 8f, 12f, 15f, 16f)[stage]
+            sprite {
+                everywhere(ROWS) {
+                    at(0, -2) {
+                        if (stage >= 3) { val r = if (stage == 4) 5f else 3.4f; val up = if (stage == 4) 7f else 3f; fill(0xFFFFFF, "M${-r} 0V${-up}Q${-r} ${-up - 3} 0 ${-up - 3}Q$r ${-up - 3} $r ${-up}V0Q0 3 ${-r} 0Z"); fill(0xCDE8A6, "M${-r} ${-up + 1}V${-up}Q${-r} ${-up - 3} 0 ${-up - 3}Q$r ${-up - 3} $r ${-up}V${-up + 1}Q0 ${-up + 3} ${-r} ${-up + 1}Z") }
+                        at(0, floatArrayOf(0f, 0f, 0f, -5f, -9f)[stage]) {
+                            val w = 2f + h * .55f
+                            stroke(0x4C9C4B, 3, "M0 0Q${-w * .6f} ${-h * .5f} ${-w} ${-h * .55f}M0 0Q${w * .6f} ${-h * .5f} $w ${-h * .55f}")
+                            stroke(0x72C262, 3, "M0 0Q${-w * .2f} ${-h * .7f} ${-w * .6f} ${-h}M0 0Q${w * .2f} ${-h * .7f} ${w * .6f} ${-h}M0 0V${-h * .9f}")
+                        }
+                    }
+                }
+            }
+        },
+        // a low bush, white flowers, berries
+        Crop.STRAWBERRY to List(5) { stage ->
+            val r = floatArrayOf(2.6f, 4.6f, 6.4f, 7.4f, 7.6f)[stage]
+            sprite {
+                everywhere(ROWS) {
+                    at(0, -3) {
+                        ellipses(0x3F8F49, listOf(floatArrayOf(-r * .6f, 0f, r * .7f, r * .5f), floatArrayOf(r * .6f, 0f, r * .7f, r * .5f), floatArrayOf(0f, -r * .55f, r * .75f, r * .6f)))
+                        ellipses(0x68B95C, listOf(floatArrayOf(-r * .5f, -r * .25f, r * .5f, r * .34f), floatArrayOf(r * .45f, -r * .3f, r * .5f, r * .34f)))
+                        if (stage == 3) { ellipse(0xFFFFFF, -r * .4f, -r * .5f, 2.1); ellipse(0xFFFFFF, r * .5f, r * .05f, 2.1); ellipse(0xFFD75E, -r * .4f, -r * .5f, .8); ellipse(0xFFD75E, r * .5f, r * .05f, .8) }
+                        if (stage == 4) for ((x, y) in listOf(-.7f to .25f, .55f to .3f, .05f to -.45f)) { fill(0xE8384F, "M${r * x - 2.9f} ${r * y - 1.6f}Q${r * x} ${r * y - 3.8f} ${r * x + 2.9f} ${r * y - 1.6f}Q${r * x + 2.4f} ${r * y + 2.4f} ${r * x} ${r * y + 3.8f}Q${r * x - 2.4f} ${r * y + 2.4f} ${r * x - 2.9f} ${r * y - 1.6f}Z"); ellipse(0xFFC2C9, r * x - .9f, r * y - .6f, .7) }
+                    }
+                }
+            }
+        },
+    )
+    /** Nine plants on a square, from the far ones to the near ones. */
+    private fun SpriteBuilder.everywhere(rows: List<Float>, plant: SpriteBuilder.() -> Unit) {
+        for (sum in 0..4) for (i in 0..2) { val j = sum - i; if (j in 0..2) { val (x, y) = Iso.p(rows[i], rows[j]); at(x, y + 1.5f, 1, plant) } }
     }
-    fun riceStage(growth: Float) = when { growth >= 1f -> 4; growth > .7f -> 3; growth > .4f -> 2; growth > .15f -> 1; else -> 0 }
+    fun stage(growth: Float) = when { growth >= 1f -> 4; growth > .7f -> 3; growth > .4f -> 2; growth > .15f -> 1; else -> 0 }
 
     // ---------------------------------------------------------------- around the field
 
@@ -136,11 +187,6 @@ object Art {
 
     /** The little truck the family came in, with their things; (0, 0) — its far corner, 1.75 squares long. */
     val truck = sprite {
-        fun box(u0: Double, u1: Double, v0: Double, v1: Double, h0: Int, h1: Int, top: Int, left: Int, right: Int) {
-            poly(left, Iso.p(u0, v1, h0), Iso.p(u1, v1, h0), Iso.p(u1, v1, h1), Iso.p(u0, v1, h1))
-            poly(right, Iso.p(u1, v1, h0), Iso.p(u1, v0, h0), Iso.p(u1, v0, h1), Iso.p(u1, v1, h1))
-            poly(top, Iso.p(u0, v0, h1), Iso.p(u1, v0, h1), Iso.p(u1, v1, h1), Iso.p(u0, v1, h1))
-        }
         box(.0, 1.75, .0, .7, 7, 12, 0x777777, 0x666666, 0x555555)
         for (u in listOf(.35, 1.4)) { val (x, y) = Iso.p(u, .72, 7); ellipse(0x3A3A44, x, y, 7, 8); ellipse(0xDDDDDD, x, y, 3, 3.5) }
         box(.0, 1.1, .0, .7, 12, 20, 0xD8EEF0, 0xBFE3E4, 0xA4D0D3)
@@ -153,7 +199,7 @@ object Art {
         for (v in listOf(.12, .58)) { val (x, y) = Iso.p(1.75, v, 16); ellipse(0xFFF1A8, x, y, 2.6, 3) }
     }
 
-    /** The sky, the hills and the meadow for a screen of w × h; the hills meet the meadow at [horizon]. */
+    /** For the story's beginning: the sky, the hills and the meadow for a screen of w × h; the hills meet the meadow at [horizon]. */
     fun backdrop(w: Float, h: Float, horizon: Float) = sprite {
         val s = max(w, h * .6f) / 680f
         poly(0xCFEAF2, 0f to 0f, w to 0f, w to h, 0f to h)
@@ -193,6 +239,30 @@ object Art {
             ellipse(0xF07FA3, x, y + .8, 5.2); ellipse(0xFFB3C9, x, y, 5)
         }
         ellipse(0xFFE27A, 0, 0, 2.8)
+    }
+    val daikonIcon = sprite {
+        fill(0xF1F3EA, "M-5-3Q-6-6 0-6Q6-6 5-3Q5 4 1 10Q0 12-1 10Q-5 4-5-3Z"); fill(0xCDE8A6, "M-5.2-2.6Q-6-6 0-6Q6-6 5.2-2.6Q0-.8-5.2-2.6Z"); stroke(0xD5DACA, 1.2, "M-3.6 1.4h2.6M1.2 4h2")
+        stroke(0x4C9C4B, 2.6, "M0-6Q-3-9-7.5-9.5M0-6Q3-9 7.5-9.5"); stroke(0x72C262, 2.6, "M0-6Q-1-9-3-11.5M0-6Q1-9 3-11.5")
+    }
+    val berryIcon = sprite {
+        fill(0xE8384F, "M-8.5-3Q-8-7 0-7Q8-7 8.5-3Q8 5 0 11Q-8 5-8.5-3Z"); fill(0x58AE54, "M0-10Q3-8 8-8.5Q6-5 2.5-5L0-2.5L-2.5-5Q-6-5-8-8.5Q-3-8 0-10Z")
+        for ((x, y) in listOf(-4 to 0, 1 to 1, 5 to -1, -1 to 5, 3 to 5)) ellipse(0xFFD98A, x, y, .8, 1.1)
+    }
+    fun icon(c: Crop) = when (c) { Crop.RICE -> riceIcon; Crop.DAIKON -> daikonIcon; Crop.STRAWBERRY -> berryIcon }
+    /** The school: its roof and the clock. */
+    val schoolIcon = sprite {
+        fill(0xFFF4DF, "M-9-1H9V9H-9Z"); fill(0xC96A5F, "M-11.5 0L-7-6H7L11.5 0Z"); fill(0xFFF4DF, "M-3.4-9H3.4V-3H-3.4Z"); fill(0xA85750, "M-4.8-8.6L0-12.4L4.8-8.6Z")
+        ellipse(0xFFFFFF, 0, -5.6, 2.2); stroke(0x4A3B52, .9, "M0-6.9V-5.6L1-5"); fill(0x8A5A3C, "M-2.2 3H2.2V9H-2.2Z"); for (x in listOf(-7, 4)) fill(0x8FC9E0, "M$x 2.6h3v3h-3Z")
+    }
+    /** The settings. */
+    val gearIcon = sprite {
+        val rim = (0 until 8).flatMap { i -> listOf(-.27 to 8.6, -.17 to 11.8, .17 to 11.8, .27 to 8.6).map { (a, r) -> val x = i * kotlin.math.PI / 4 + a; (kotlin.math.cos(x) * r).toFloat() to (kotlin.math.sin(x) * r).toFloat() } }
+        poly(0x86778E, *rim.toTypedArray()); ellipse(0xFFFBF7, 0, 0, 4)
+    }
+    /** The board with the orders. */
+    val boardIcon = sprite {
+        fill(0x9A6B45, "M-10-9H10V9H-10Z"); fill(0xFFF6E2, "M-8-7H-1V1H-8Z"); fill(0xFFE3EA, "M1-6H8V2H1Z"); fill(0xE4F3DA, "M-6 3H4V7.5H-6Z")
+        stroke(0xC9A37C, 1.2, "M-6.6-4.6h4M-6.6-2.2h3M2.4-3.6h4M2.4-1.2h3M-4.6 5.2h6"); ellipse(0xE8536F, -4.5, -7, 1.3); ellipse(0xE8536F, 4.5, -6, 1.3)
     }
     val rainIcon = sprite {
         for ((x, y, r) in listOf(Triple(-5, -3, 5), Triple(1, -6, 6), Triple(6, -2, 4.5))) ellipse(0xFFFFFF, x, y, r)

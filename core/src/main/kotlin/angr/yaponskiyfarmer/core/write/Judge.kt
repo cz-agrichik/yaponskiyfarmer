@@ -1,127 +1,103 @@
 package angr.yaponskiyfarmer.core.write
 
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
 
-/** What to say about a drawing. The words are the app's (Texts.kt); strokes are counted from 0. */
-sealed interface Remark {
-    data class Count(val need: Int, val got: Int) : Remark
-    /** There is no ink where this stroke should be. */
-    data class Missing(val stroke: Int) : Remark
-    data object Order : Remark
-    data class Backwards(val stroke: Int) : Remark
-    data class Crooked(val stroke: Int) : Remark
-    data class LooksLike(val sign: Char) : Remark
-    data object Unlike : Remark
+/** Why a stroke is not taken. The words are the app's (Texts.kt). */
+enum class Remark {
+    /** Another stroke of the same sign: its turn hasn't come (or is over). */
+    ORDER,
+    BACKWARDS,
+    /** Two strokes without lifting the finger. */
+    JOINED,
+    /** It began well and stopped halfway. */
+    SHORT,
+    WRONG,
 }
 
-enum class Grade { FINE, FAIR, WRONG }
-
-/** [percent] — how near to the model; FINE and FAIR count as a right answer, FAIR — with something to mend. */
-class Verdict(val grade: Grade, val percent: Int, val remarks: List<Remark>) { val right: Boolean get() = grade != Grade.WRONG }
-
 /**
- * Looks at strokes drawn by hand and says how right they are. Everything is compared with the KanjiVG strokes on the phone itself:
- * no net, no trained model. It is lenient to size, place and a shaky hand, and strict to one sign being taken for another.
+ * Looks at one stroke drawn by hand: is it the one that comes next? It is compared with the KanjiVG stroke on the phone itself: no net,
+ * no trained model. A shaky hand, a stroke a little aside or a little longer is fine; another stroke, another order or direction is not.
  */
 object Judge {
-    /** Two strokes some people write the other way round: ヒ's upper one. */
+    /** Strokes some people write the other way round: ヒ's upper one. */
     private val eitherWay = setOf('ヒ' to 0, 'ビ' to 0, 'ピ' to 0)
 
-    private class Match(val distance: Float, val order: IntArray?, val back: BooleanArray?, val costs: FloatArray?)
+    /** null — it is the right one. */
+    fun stroke(drawn: Stroke, sign: Char, index: Int): Remark? {
+        val all = Shapes.of(sign)!!.strokes
+        val got = Line(drawn); val want = Line(all[index])
+        val cost = far(got, want)
+        val back = far(Line(drawn.reversed()), want)
+        // twin strokes (the two bars of き, the marks ゛) differ only by place: the one drawn plainly where the other belongs is the other
+        val twin = (index + 1 until all.size).any { val t = Line(all[it]); apart(got, t) < apart(got, want) * TWIN && far(got, t) <= LIMIT }
+        if (cost <= LIMIT && cost <= back * 1.15f) return if (twin && apart(got, want) > TWIN_FROM) Remark.ORDER else null
+        if (back <= LIMIT) return if ((sign to index) in eitherWay) null else Remark.BACKWARDS
+        val next = all.getOrNull(index + 1)
+        if (next != null && far(got, Line(all[index] + next)) < min(LIMIT, cost)) return Remark.JOINED
+        if (got.length < want.length * .72f && got.length > want.length * .2f && far(got, Line(Line.begin(all[index], got.length / want.length))) < LIMIT * .8f) return Remark.SHORT
+        val other = all.indices.filter { it != index }.minOfOrNull { far(got, Line(all[it])) }
+        return if (other != null && other < LIMIT * .8f) Remark.ORDER else Remark.WRONG
+    }
 
-    /** The strokes against the model's, any order, the best pairs. */
-    private fun byStrokes(ink: Prepared, m: Prepared): Match {
-        val n = ink.lines.size
-        val cost = Array(n) { FloatArray(n) }; val back = Array(n) { BooleanArray(n) }
-        for (i in 0 until n) for (j in 0 until n) {
-            val f = Compare.line(ink, i, m, j, false); val b = Compare.line(ink, i, m, j, true)
-            back[i][j] = b < f * .7f
-            cost[i][j] = if (back[i][j]) b + BACK else f
+    /** 0 — the same stroke in the same place, about .1 — a careless hand, over LIMIT — something else. */
+    fun far(a: Line, b: Line): Float {
+        var shape = 0f; var turn = 0f
+        for (k in 0 until Line.N) {
+            shape += hypot((a.x[k] - a.cx) - (b.x[k] - b.cx), (a.y[k] - a.cy) - (b.y[k] - b.cy))
+            turn += (1 - cos(a.turn[k] - b.turn[k])) / 2
         }
-        // the best way to give each stroke its pair
-        val best = FloatArray(1 shl n) { Float.MAX_VALUE }; val from = IntArray(1 shl n)
-        best[0] = 0f
-        for (mask in 0 until (1 shl n)) {
-            val i = Integer.bitCount(mask)
-            if (i == n || best[mask] == Float.MAX_VALUE) continue
-            for (j in 0 until n) if (mask and (1 shl j) == 0) { val x = best[mask] + cost[i][j]; val to = mask or (1 shl j); if (x < best[to]) { best[to] = x; from[to] = j } }
-        }
-        val order = IntArray(n); var mask = (1 shl n) - 1
-        for (i in n - 1 downTo 0) { order[i] = from[mask]; mask = mask xor (1 shl from[mask]) }
-        val costs = FloatArray(n) { cost[it][order[it]] }
-        // a long stroke weighs more than a dot, but a dot in a wrong place is seen, too
-        return Match(costs.average().toFloat() * .7f + costs.max() * .3f, order, BooleanArray(n) { back[it][order[it]] }, costs)
+        // on a short dash the direction trembles and the length says little
+        val weight = (max(a.length, b.length) / .3f).coerceIn(.35f, 1f)
+        val place = (apart(a, b) - FREE).coerceAtLeast(0f)
+        return shape / Line.N * .8f + place * .55f + turn / Line.N * .42f * weight + abs(ln(max(a.length, .02f) / max(b.length, .02f))).coerceAtMost(2f) * .07f * weight
     }
 
-    /** Fewer strokes than needed: the model without which strokes fits best? Its first gap and how well it fits. */
-    private fun without(ink: Prepared, model: Shape): Pair<Int, Float>? {
-        val need = model.strokes.size; val n = ink.lines.size
-        if (need > MAX_STROKES) return null
-        return (0 until (1 shl need)).filter { Integer.bitCount(it) == n }.map { mask ->
-            val kept = model.strokes.filterIndexed { i, _ -> mask and (1 shl i) != 0 }
-            (0 until need).first { mask and (1 shl it) == 0 } to byStrokes(ink, Prepared(kept)).distance
-        }.minByOrNull { it.second }
+    private fun apart(a: Line, b: Line) = hypot(a.cx - b.cx, a.cy - b.cy)
+
+    /** The stroke may lie this far from its place for nothing: on empty paper nobody knows where to begin. */
+    private const val FREE = .05f
+    const val LIMIT = .16f
+    private const val TWIN = .4f
+    private const val TWIN_FROM = .08f
+}
+
+/** A stroke cut into N equal steps, with its middle, length and the direction at each step. */
+class Line(s: Stroke) {
+    val x = FloatArray(N); val y = FloatArray(N); val turn = FloatArray(N)
+    val cx: Float; val cy: Float; val length: Float = length(s)
+
+    init {
+        even(s, N).forEachIndexed { i, p -> x[i] = p.x; y[i] = p.y }
+        cx = x.average().toFloat(); cy = y.average().toFloat()
+        for (i in 0 until N) { val a = max(i - 2, 0); val b = min(i + 2, N - 1); turn[i] = atan2(y[b] - y[a], x[b] - x[a]) }
     }
 
-    private fun match(ink: Prepared, m: Prepared): Match {
-        val n = ink.lines.size; val need = m.lines.size
-        if (n != need || n > MAX_STROKES) return Match(Compare.cloud(ink, m) * CLOUD + ODD * abs(n - need).coerceAtMost(3), null, null, null)
-        return byStrokes(ink, m)
+    companion object {
+        const val N = 24
+        /** The first [part] of a stroke. */
+        fun begin(s: Stroke, part: Float): Stroke = even(s, 48).take((48 * part).toInt().coerceIn(2, 48))
     }
+}
 
-    fun look(strokes: List<Stroke>, sign: Char): Verdict {
-        val model = Shapes.of(sign) ?: error("Нет черт для «$sign»")
-        val drawn = strokes.filter { it.isNotEmpty() }
-        if (drawn.isEmpty()) return Verdict(Grade.WRONG, 0, listOf(Remark.Count(model.strokes.size, 0)))
-        val ink = Prepared(drawn)
-        val mine = match(ink, model.ready)
-        var other: Shape? = null; var otherAt = Float.MAX_VALUE
-        for (s in Shapes.alphabet(sign)) if (s.sign != sign) { val d = match(ink, s.ready).distance; if (d < otherAt) { otherAt = d; other = s } }
+fun length(s: Stroke): Float { var l = 0f; for (i in 1 until s.size) l += hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y); return l }
 
-        val percent = (100 - (mine.distance - EASY).coerceAtLeast(0f) / (LIMIT - EASY) * 45).toInt().coerceIn(5, 100)
-        if (otherAt < mine.distance * CLEARER) return Verdict(Grade.WRONG, percent.coerceAtMost(50), listOf(Remark.LooksLike(other!!.sign)))
-        val remarks = ArrayList<Remark>()
-        if (drawn.size != model.strokes.size) {
-            // two strokes joined in one — a trifle; a stroke that isn't there — a mistake
-            if (drawn.size < model.strokes.size) without(ink, model)?.let { (gap, distance) ->
-                if (distance < mine.distance * .65f || Compare.bare(model.ready, gap, ink) > BARE) return Verdict(Grade.WRONG, percent.coerceAtMost(50), listOf(Remark.Missing(gap)))
-            }
-            remarks += Remark.Count(model.strokes.size, drawn.size)
-        }
-        if (mine.order != null) {
-            if (mine.order.indices.any { mine.order[it] != it }) remarks += Remark.Order
-            for (i in mine.order.indices) if (mine.back!![i] && (sign to mine.order[i]) !in eitherWay) remarks += Remark.Backwards(mine.order[i])
-            val worst = mine.costs!!.indices.maxBy { mine.costs[it] }
-            if (mine.costs[worst] > CROOKED && remarks.none { it is Remark.Backwards }) remarks += Remark.Crooked(mine.order[worst])
-        }
-        if (mine.distance > LIMIT) return Verdict(Grade.WRONG, percent.coerceAtMost(50), if (remarks.any { it is Remark.Count || it is Remark.Crooked }) remarks else remarks + Remark.Unlike)
-        return Verdict(if (remarks.isEmpty()) Grade.FINE else Grade.FAIR, percent, remarks.take(2))
+/** [n] points of a stroke, equally far from each other. */
+fun even(line: Stroke, n: Int): Stroke {
+    val at = FloatArray(line.size)
+    for (i in 1 until line.size) at[i] = at[i - 1] + hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y)
+    val all = at.last()
+    if (all == 0f) return List(n) { line[0] }
+    var i = 1
+    return List(n) { k ->
+        val d = all * k / (n - 1)
+        while (i < line.size - 1 && at[i] < d) i++
+        val t = if (at[i] == at[i - 1]) 0f else ((d - at[i - 1]) / (at[i] - at[i - 1])).coerceIn(0f, 1f)
+        Pt(line[i - 1].x + (line[i].x - line[i - 1].x) * t, line[i - 1].y + (line[i].y - line[i - 1].y) * t)
     }
-
-    /** What the drawing looks like most of all — among the signs of [like]'s alphabet. */
-    fun guess(strokes: List<Stroke>, like: Char): Char { val ink = Prepared(strokes); return Shapes.alphabet(like).minBy { match(ink, it.ready).distance }.sign }
-
-    /**
-     * A stroke drawn over the grey model: is it the one that comes next? Here the place counts as it is, nothing is moved.
-     * null — fine, otherwise what is wrong with it.
-     */
-    fun traced(stroke: Stroke, sign: Char, index: Int): Remark? {
-        val want = Prepared.resample(Shapes.of(sign)!!.strokes[index], Prepared.N)
-        val got = Prepared.resample(stroke, Prepared.N)
-        fun far(back: Boolean) = want.indices.map { i -> val p = got[if (back) got.size - 1 - i else i]; hypot(p.x - want[i].x, p.y - want[i].y) }.average()
-        val f = far(false); val b = far(true)
-        return when { f <= TRACE && (f <= b || f < TRACE / 2) -> null; b < f && b <= TRACE -> if ((sign to index) in eitherWay) null else Remark.Backwards(index); else -> Remark.Crooked(index) }
-    }
-
-    private const val MAX_STROKES = 7
-    private const val BACK = .03f       // a stroke drawn from the wrong end
-    private const val CLOUD = 1.55f     // the whole-ink distance is smaller by nature; brings it to the strokes' scale
-    private const val ODD = .025f       // for each stroke too many or too few
-    private const val BARE = .1f      // no ink nearer than this to a stroke — it wasn't drawn
-    private const val EASY = .045f      // nearer than this — a hundred per cent
-    private const val LIMIT = .195f      // farther than this — not the sign
-    private const val CROOKED = .19f    // one stroke is this far from its model
-    private const val CLEARER = .75f    // another sign is this much nearer — then it is the other sign
-    private const val TRACE = .115
 }

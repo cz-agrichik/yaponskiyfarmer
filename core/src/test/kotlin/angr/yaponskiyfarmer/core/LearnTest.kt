@@ -2,7 +2,6 @@ package angr.yaponskiyfarmer.core
 
 import angr.yaponskiyfarmer.core.game.Balance
 import angr.yaponskiyfarmer.core.game.Save
-import angr.yaponskiyfarmer.core.game.Tutorial
 import angr.yaponskiyfarmer.core.learn.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -55,8 +54,6 @@ class LearnTest {
         assertEquals(rice, (Study.round(s, 0, Random(1)).card as Card.Intro).word)
         assertTrue(Study.pool(s).none { it in FIRST })
         assertTrue("words of the stories don't come unasked", rice !in Study.pool(Save()))
-        val r = Study.round(Save(tutorial = Tutorial.Step.LEARN.ordinal), 0, Random(1))
-        assertEquals("the lesson's round is short", 4, play(r, 0))
     }
 
     private fun play(r: Round, now: Long, right: (Card) -> Boolean = { true }): Int {

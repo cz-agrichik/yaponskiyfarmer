@@ -12,7 +12,24 @@ sealed interface Seg {
 /** [stroke] 0 — filled, otherwise the line's width. [color] — ARGB. */
 class Op(val path: List<Seg>, val color: Int, val stroke: Float)
 
-class Sprite(val ops: List<Op>)
+class Sprite(val ops: List<Op>) {
+    /** Left, top, right, bottom: enough to know that it is off the screen. */
+    val box: FloatArray by lazy {
+        val b = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for (op in ops) {
+            val w = op.stroke / 2
+            fun see(x: Float, y: Float) { b[0] = minOf(b[0], x - w); b[1] = minOf(b[1], y - w); b[2] = maxOf(b[2], x + w); b[3] = maxOf(b[3], y + w) }
+            for (s in op.path) when (s) {
+                is Seg.Move -> see(s.x, s.y)
+                is Seg.Line -> see(s.x, s.y)
+                is Seg.Quad -> { see(s.x1, s.y1); see(s.x, s.y) }
+                is Seg.Cubic -> { see(s.x1, s.y1); see(s.x2, s.y2); see(s.x, s.y) }
+                Seg.Close -> {}
+            }
+        }
+        b
+    }
+}
 
 fun sprite(draw: SpriteBuilder.() -> Unit) = Sprite(SpriteBuilder().apply(draw).ops)
 
@@ -38,7 +55,20 @@ class SpriteBuilder {
         add(p.mapIndexed { i, (x, y) -> if (i == 0) Seg.Move(x, y) else Seg.Line(x, y) } + Seg.Close, color, alpha, 0f)
 
     fun ellipse(color: Int, cx: Number, cy: Number, rx: Number, ry: Number = rx, alpha: Float = 1f) = add(oval(cx, cy, rx, ry), color, alpha, 0f)
+    /** Several ellipses (x, y, rx, ry) of one colour as one path: a tree's crown. */
+    fun ellipses(color: Int, all: List<FloatArray>, alpha: Float = 1f) = add(all.flatMap { oval(it[0], it[1], it[2], it[3]) }, color, alpha, 0f)
     fun ring(color: Int, width: Number, cx: Number, cy: Number, r: Number) = add(oval(cx, cy, r, r), color, 1f, width.toFloat())
+
+    /** A box standing on the ground, seen in the isometric view: from (u0, v0) to (u1, v1), from h0 to h1 up. */
+    fun box(u0: Double, u1: Double, v0: Double, v1: Double, h0: Int, h1: Int, top: Int, left: Int, right: Int) {
+        poly(left, Iso.p(u0, v1, h0), Iso.p(u1, v1, h0), Iso.p(u1, v1, h1), Iso.p(u0, v1, h1))
+        poly(right, Iso.p(u1, v1, h0), Iso.p(u1, v0, h0), Iso.p(u1, v0, h1), Iso.p(u1, v1, h1))
+        poly(top, Iso.p(u0, v0, h1), Iso.p(u1, v0, h1), Iso.p(u1, v1, h1), Iso.p(u0, v1, h1))
+    }
+    /** A flat piece on a box's near left side. */
+    fun side(color: Int, u0: Double, u1: Double, v: Double, h0: Int, h1: Int) = poly(color, Iso.p(u0, v, h0), Iso.p(u1, v, h0), Iso.p(u1, v, h1), Iso.p(u0, v, h1))
+    /** A flat piece on a box's near right side. */
+    fun face(color: Int, u: Double, v0: Double, v1: Double, h0: Int, h1: Int) = poly(color, Iso.p(u, v0, h0), Iso.p(u, v1, h0), Iso.p(u, v1, h1), Iso.p(u, v0, h1))
 
     private fun oval(cx: Number, cy: Number, rx: Number, ry: Number): List<Seg> {
         val x = cx.toFloat(); val y = cy.toFloat(); val a = rx.toFloat(); val b = ry.toFloat(); val c = .5523f
@@ -61,7 +91,7 @@ class SpriteBuilder {
     }
 
     companion object {
-        private val token = Regex("[A-Za-z]|-?(?:\\d+\\.?\\d*|\\.\\d+)")
+        private val token = Regex("-?(?:\\d+\\.?\\d*|\\.\\d+)(?:E-?\\d+)?|[A-Za-z]")   // «4.7E-7»: that is how Kotlin writes a number close to zero
 
         fun parse(d: String): List<Seg> {
             val t = token.findAll(d).map { it.value }.toList()

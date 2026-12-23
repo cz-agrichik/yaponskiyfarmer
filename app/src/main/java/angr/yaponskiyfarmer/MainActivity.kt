@@ -29,12 +29,17 @@ class MainActivity : ComponentActivity() {
                 keeper.SaveableStateProvider(p.toString()) {
                     when (p) {
                         Place.Farm -> if (model.save.tutorial == Tutorial.NEW) IntroScreen(model) else FarmScreen(model)
+                        Place.School -> SchoolScreen(model)
+                        is Place.Lesson -> LessonScreen(model)
+                        Place.Grammar -> GrammarScreen(model)
+                        Place.Ideas -> IdeasScreen(model)
+                        Place.Settings -> SettingsScreen(model)
                         Place.Learn -> LearnScreen(model)
                         Place.Words -> WordsScreen(model)
                         Place.Alphabet -> AlphabetScreen(model)
                         Place.KanaRound -> KanaRoundScreen(model)
                         is Place.SignPage -> SignScreen(model, p.text)
-                        Place.Books -> BooksScreen(model)
+                        Place.Library -> LibraryScreen(model)
                         is Place.Book -> StoryScreen(model, p.id)
                         is Place.Help -> HelpScreen(model, p.article)
                     }

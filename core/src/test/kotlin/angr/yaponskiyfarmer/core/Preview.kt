@@ -1,6 +1,7 @@
 package angr.yaponskiyfarmer.core
 
 import angr.yaponskiyfarmer.core.art.*
+import angr.yaponskiyfarmer.core.school.*
 import angr.yaponskiyfarmer.core.game.*
 import java.awt.*
 import java.awt.geom.AffineTransform
@@ -29,16 +30,51 @@ object Preview {
         val t = transform; translate(x.toDouble(), y.toDouble()); scale(k.toDouble(), k.toDouble())
         transform(AffineTransform(1.0, 0.0, lean.toDouble(), 1.0, 0.0, 0.0)); block(); transform = t
     }
+    private val letters = Font.createFont(Font.TRUETYPE_FONT, File(System.getProperty("font", "app/src/main/res/font/mplus_rounded_500.ttf")))
+    private val kana = Font("Noto Sans CJK JP", Font.PLAIN, 10)
+    private fun Graphics2D.width(t: String, size: Float) = getFontMetrics((if (t.any { it in 'ぁ'..'ヿ' || it in '一'..'龯' }) kana else letters).deriveFont(size)).stringWidth(t).toFloat()
+    /** Text by its middle and top; a line is LINE sizes high. */
+    private fun Graphics2D.chalk(t: String, x: Float, y: Float, size: Float, c: Int) {
+        font = (if (t.any { it in 'ぁ'..'ヿ' || it in '一'..'龯' }) kana else letters).deriveFont(size); color = Color(c)
+        drawString(t, x - width(t, size) / 2, y + size * (Chalk.LINE / 2 + .37f))
+    }
+    private fun Graphics2D.classroom(t: Teacher, say: Say, w: Float, h: Float) {
+        val c = Classroom(w, h); val b = say.board!!
+        draw(c.back); at(c.teacherX, c.teacherY, c.scale) { draw(Teachers.portrait(t, say.mood)) }; draw(c.front)
+        val size = Chalk.size(b, c.right - c.left - 16, c.bottom - c.top - 10); val u = Chalk.under(size)
+        fun wide(x: BoardWord) = maxOf(width(x.text, size), width(x.kiriji ?: "", u))
+        fun wide(x: BoardCell) = maxOf(x.words.map { wide(it) }.sum() + Chalk.gapWord(size) * (x.words.size - 1), width(x.note ?: "", Chalk.note(b)))
+        var y = (c.top + c.bottom - Chalk.height(b, size)) / 2
+        for (r in b.rows) {
+            var x = (c.left + c.right - r.map { wide(it) }.sum() - Chalk.gapCell(size) * (r.size - 1)) / 2
+            val ruby = if (r.any { q -> q.words.any { z -> z.ja?.parts?.any { it.second != null } == true } }) Chalk.ruby(size) * Chalk.LINE else 0f
+            for (q in r) {
+                val ww = wide(q); var wx = x + (ww - q.words.map { wide(it) }.sum() - Chalk.gapWord(size) * (q.words.size - 1)) / 2
+                for (z in q.words) {
+                    val mid = wx + wide(z) / 2
+                    chalk(z.text, mid, y + ruby, size, if (z.mark) 0xFFE07A else 0xF7FBF5); var px = mid - width(z.text, size) / 2
+                    for ((p, over) in z.ja?.parts.orEmpty()) { if (over != null) chalk(over, px + width(p, size) / 2, y, Chalk.ruby(size), 0xBFE0CF); px += width(p, size) }
+                    chalk(z.kiriji ?: "", mid, y + ruby + size * Chalk.LINE, u, if (z.mark) 0xFFE07A else 0xBFE0CF); wx += wide(z) + Chalk.gapWord(size)
+                }
+                q.note?.let { chalk(it, x + ww / 2, y + ruby + (size + u) * Chalk.LINE, Chalk.note(b), 0xF9C6D3) }
+                x += ww + Chalk.gapCell(size)
+            }
+            y += Chalk.height(Board(listOf(r)), size) + Chalk.gapRow(b, size)
+        }
+    }
     private fun image(w: Int, h: Int, f: File, block: Graphics2D.() -> Unit) {
         val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         img.createGraphics().apply { setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON); setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE); block() }
         ImageIO.write(img, "png", f)
     }
 
-    fun farm(save: Save, now: Long, w: Int, h: Int, top: Float, bottom: Float, f: File) = image(w, h, f) {
+    fun farm(save: Save, now: Long, w: Int, h: Int, top: Float, bottom: Float, f: File, seconds: Float = 1.3f, trip: Float? = null, open: Float = 0f) = image(w, h, f) {
         val fit = Fit.of(w.toFloat(), h.toFloat(), top, bottom)
-        draw(Art.backdrop(w.toFloat(), h.toFloat(), fit.horizon))
-        for (p in FarmScene.build(save, now, 1.3f)) at(fit.x + p.x * fit.scale, fit.y + p.y * fit.scale, fit.scale * p.scale, p.lean) { draw(p.sprite) }
+        color = Color(Village.GRASS); fillRect(0, 0, w, h)
+        val view = View(-fit.x / fit.scale, -fit.y / fit.scale, (w - fit.x) / fit.scale, (h - fit.y) / fit.scale)
+        val all = FarmScene.build(save, now, seconds, view, trip, news = open == 0f, open)
+        println("${f.name}: ${all.size} картинок, ${all.sumOf { it.sprite.ops.size }} контуров")
+        for (p in all) at(fit.x + p.x * fit.scale, fit.y + p.y * fit.scale, fit.scale * p.scale, p.lean) { composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, p.alpha.coerceIn(0f, 1f)); draw(p.sprite); composite = AlphaComposite.SrcOver }
     }
 
     @JvmStatic fun main(a: Array<String>) {
@@ -48,20 +84,42 @@ object Preview {
         var k = 0
         val busy = Save(plots = List(36) { i ->
             val u = i % 6; val v = i / 6
-            if (Field.isHouse(i) || (u + v > 8) || v == 5) Plot() else Plot(true, if (k++ % 9 == 8) null else now - (Balance.GROW_MS * floatArrayOf(.05f, .25f, .5f, .8f, 1f)[(u + v) % 5]).toLong())
+            val c = if (v < 3) Crop.RICE else if (v == 3) Crop.DAIKON else Crop.STRAWBERRY
+            if (Field.isHouse(i) || (u + v > 8) || v == 5) Plot(open = u in 1..2) else if (u + v == 8) Plot(open = true) else Plot(true, if (k++ % 9 == 8) null else now - (c.growMs * floatArrayOf(.05f, .25f, .5f, .8f, 1f)[u % 5]).toLong(), c)
         })
-        farm(busy, now, 1080, 2340, 300f, 520f, File(dir, "busy.png"))
+        farm(busy, now, 1080, 2340, 259f, 715f, File(dir, "busy.png"))   // as the app does it at 2.75 pixels in a dp
         farm(busy, now, 2340, 1080, 170f, 190f, File(dir, "wide.png"))
+        // the house: closed, on the way, open; at the very beginning and in the middle of the game
+        for ((i, x) in listOf(Save() to 1f, busy to 0f, busy to .5f, busy to 1f).withIndex()) farm(x.first, now, 1500, 1500, 330f, 330f, File(dir, "home$i.png"), open = x.second)
+        image(1100, 1000, File(dir, "rooms.png")) { color = Color(Village.GRASS); fillRect(0, 0, 1100, 1000); at(550f, 330f, 6f) { draw(Home.rooms) } }
+        // the lessons' blackboards, as LessonScreen puts them together
+        for ((k, id) in listOf("syllables", "hiragana", "combos", "scripts", "desu", "not", "kore", "verb", "where", "adjectives", "home", "katakana").withIndex()) image(720, 700, File(dir, "class${k.toString().padStart(2, '0')}.png")) {
+            val l = Lessons.byId.getValue(id); val x = l.scenes.flatMap { it.says }.filter { it.board != null }.maxBy { it.board!!.rows.size * 10 + it.board!!.rows.maxOf { r -> r.size } }
+            scale(2.0, 2.0); classroom(l.teacher, x, 360f, 350f)
+        }
+        image(1300, 1000, File(dir, "teachers.png")) {
+            color = Color(0xFFF1D6); fillRect(0, 0, 1300, 1000)
+            Teacher.entries.forEachIndexed { r, t -> Mood.entries.forEachIndexed { i, m -> at(190f + i * 420, 290f + r * 480, 2f) { draw(Teachers.portrait(t, m)) } } }
+        }
+        // the library: a small phone, a usual one, one lying on its side
+        image(1800, 1500, File(dir, "library.png")) {
+            color = Color(0xFFF8EC); fillRect(0, 0, 1800, 1500)
+            Mood.entries.forEachIndexed { i, m -> at(220f + i * 400, 180f, 2f) { draw(Cat.portrait(m)) } }
+            at(1500f, 240f, 5f) { draw(Cat.figure) }; at(1700f, 100f, 6f) { draw(Art.gearIcon) }
+            fun room(w: Float, x: Float, y: Float, m: Mood) { val r = LibraryRoom(w, 176f); at(x, y, 2.1f) { draw(r.back) }; at(x + r.catX * 2.1f, y + r.catY * 2.1f, 2.1f * r.scale) { draw(Cat.portrait(m)) }; at(x, y, 2.1f) { draw(r.front) } }
+            room(288f, 40f, 480f, Mood.CALM); room(328f, 900f, 480f, Mood.WONDER); room(560f, 40f, 950f, Mood.HAPPY)
+        }
+        for (i in 0..5) farm(busy, now, 1080, 1500, 200f, 120f, File(dir, "road$i.png"), seconds = 3f + i * 7f, trip = if (i == 0) .8f else if (i == 1) 2.6f else if (i == 2) FarmScene.TRIP - 1f else null)
         for (page in 0 until IntroScene.PAGES) image(1080, 1100, File(dir, "intro$page.png")) {
             draw(Art.backdrop(1080f, 1100f, 420f))
             for (p in IntroScene.build(page, 1.3f)) at(540f + p.x * 3, 560f + p.y * 3, 3 * p.scale, p.lean) { draw(p.sprite) }
-            at(540f, 60f, 4f) { draw(Art.arrow) }; at(660f, 60f, 4f) { draw(Art.bookIcon) }
+            at(540f, 60f, 4f) { draw(Art.arrow) }; at(660f, 60f, 4f) { draw(Art.schoolIcon) }
         }
         image(1200, 620, File(dir, "people.png")) {
             color = Color(0xFFF1F4); fillRect(0, 0, 1200, 620)
             Person.entries.forEachIndexed { i, p -> at(130f + i * 180, 140f, 1.3f) { draw(People.portrait(p, false)) }; at(130f + i * 180, 430f, 1.3f) { draw(People.portrait(p, true)) } }
-            listOf(Art.riceIcon, Art.coinIcon, Art.kotoIcon, Art.rainIcon, Art.soundIcon).forEachIndexed { i, s -> color = Color(0x7FB8E0); fillOval(690 + i * 100, 60, 90, 90); at(735f + i * 100, 105f, 3f) { draw(s) } }
-            Art.rice.forEachIndexed { i, s -> at(735f + i * 100, 330f, 1.2f) { draw(Art.paddy); draw(s) } }
+            listOf(Art.boardIcon, Art.daikonIcon, Art.berryIcon, Art.rainIcon, Art.soundIcon).forEachIndexed { i, s -> color = Color(0x7FB8E0); fillOval(690 + i * 100, 60, 90, 90); at(735f + i * 100, 105f, 3f) { draw(s) } }
+            Crop.entries.forEachIndexed { r, c -> Art.plants.getValue(c).forEachIndexed { i, s -> at(735f + i * 100, 230f + r * 70, 1.2f) { draw(Art.bed.getValue(c)); draw(s) } } }
             Person.entries.forEachIndexed { i, p -> at(760f + i * 130, 560f, 3f) { draw(People.figure(p)) } }
         }
     }

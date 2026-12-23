@@ -9,6 +9,8 @@ import kotlin.math.*
 import kotlin.random.Random
 
 class KanaTest {
+    private val taken = angr.yaponskiyfarmer.core.school.Lessons.byId.keys
+
     @Test fun signs() {
         assertEquals(104 * 2, Kana.all.size)
         assertEquals(Kana.all.size, Kana.byText.size)
@@ -19,7 +21,7 @@ class KanaTest {
         }
         // tasks by sound must have one answer
         for (a in Alphabet.entries) assertEquals(104, Kana.of(a).map { it.ask }.toSet().size)
-        assertEquals("あいうえお", Kana.nextRow(Alphabet.HIRAGANA, Save()).joinToString("") { it.text })
+        assertEquals("あいうえお", Kana.nextRow(Alphabet.HIRAGANA, Save(lessons = taken)).joinToString("") { it.text })
     }
 
     @Test fun readable() {
@@ -40,11 +42,11 @@ class KanaTest {
     }
 
     @Test fun firstRow() {
-        val r = KanaRound(Alphabet.HIRAGANA, Save(), 0, Random(1))
+        val r = KanaRound(Alphabet.HIRAGANA, Save(lessons = taken), 0, Random(1))
         assertTrue(r.card is SignCard.Meet)
         assertEquals("each of five is read and written", 10, play(r, 0) { true })
         assertEquals(10, r.earned); assertEquals(5, r.progress.size)
-        val x = KanaRound(Alphabet.HIRAGANA, Save(), 0, Random(2))
+        val x = KanaRound(Alphabet.HIRAGANA, Save(lessons = taken), 0, Random(2))
         var first = true
         assertEquals("one mistake — one more question, nothing lost", 11, play(x, 0) { !first.also { first = false } })
         assertEquals(10, x.earned)
@@ -53,7 +55,7 @@ class KanaTest {
     /** Both alphabets can be gone through, a few rounds a day. */
     @Test fun wholeCourse() {
         val rnd = Random(4)
-        var s = Save()
+        var s = Save(lessons = taken)
         var days = 0
         while (Kana.all.any { it.text !in s.signs }) {
             for (k in 0 until 4) for (a in Alphabet.entries) {
@@ -71,9 +73,9 @@ class KanaTest {
 
     private fun Random.gauss() = sqrt(-2f * ln(nextFloat().coerceAtLeast(1e-6f))) * cos(2 * PI.toFloat() * nextFloat())
 
-    /** A made-up hand: tilt, stretch, bends, strokes a little out of place, another size and place. [m]: 1 — ordinary, 2 — awful. */
-    private fun hand(s: List<Stroke>, r: Random, m: Float): List<Stroke> {
-        val a = r.gauss() * .07f * m; val kx = 1 + r.gauss() * .09f * m; val ky = 1 + r.gauss() * .09f * m; val z = .5f + r.nextFloat() * .6f
+    /** A made-up hand: tilt, stretch, bends, strokes a little out of place, another size ([z]). [m]: 1 — ordinary, 2 — awful. */
+    private fun hand(s: List<Stroke>, r: Random, m: Float, z: Float): List<Stroke> {
+        val a = r.gauss() * .07f * m; val kx = 1 + r.gauss() * .09f * m; val ky = 1 + r.gauss() * .09f * m
         val w = List(4) { floatArrayOf(r.gauss() * .022f * m, r.nextFloat() * 5 + 1.5f, r.nextFloat() * 6.3f, r.gauss() * .022f * m, r.nextFloat() * 5 + 1.5f, r.nextFloat() * 6.3f) }
         return s.map { st ->
             val dx = r.gauss() * .028f * m; val dy = r.gauss() * .028f * m
@@ -86,38 +88,67 @@ class KanaTest {
         }
     }
 
+    /** The sign's strokes by such a hand: the size and the place are near the model's — each next stroke is drawn to the ones already put right. */
+    private fun near(s: List<Stroke>, r: Random, m: Float) = hand(s, r, m, .82f + r.nextFloat() * .3f)
+
     @Test fun ownHandIsAccepted() {
-        val r = Random(7); var ok = 0; var n = 0
-        for (s in Shapes.all.values) repeat(6) { n++; if (Judge.look(hand(s.strokes, r, 1f), s.sign).right) ok++ }
-        assertTrue("$ok of $n", ok >= n * .98)
-        for (s in Shapes.all.values) Judge.look(s.strokes, s.sign).let { assertEquals("${s.sign}", Grade.FINE, it.grade); assertEquals(100, it.percent) }
+        val r = Random(7); var ok = 0; var n = 0; var clean = 0; var signs = 0
+        val bad = HashMap<String, Int>()
+        for (s in Shapes.all.values) repeat(20) {
+            val h = near(s.strokes, r, 1f); var fine = true
+            h.forEachIndexed { i, x -> n++; val w = Judge.stroke(x, s.sign, i); if (w == null) ok++ else { fine = false; bad.merge("${s.sign}$i $w", 1, Int::plus) } }
+            signs++; if (fine) clean++
+        }
+        println("Своя рука: черт принято ${ok * 1000 / n / 10f}%, знаков с первого раза ${clean * 1000 / signs / 10f}%; чаще всего мимо: ${bad.entries.sortedByDescending { it.value }.take(6)}")
+        assertTrue("$ok of $n", ok >= n * .985)
+        for (s in Shapes.all.values) s.strokes.forEachIndexed { i, x -> assertNull("${s.sign} $i", Judge.stroke(x, s.sign, i)) }
     }
 
-    @Test fun anotherSignIsNot() {
-        val r = Random(8); var ok = 0; var n = 0
-        for (s in Shapes.all.values) for (t in Shapes.alphabet(s.sign).shuffled(r).take(12)) if (t !== s) { n++; if (Judge.look(hand(t.strokes, r, 1f), s.sign).right) ok++ }
-        assertTrue("$ok of $n taken for right", ok <= n * .01)
-        // the pairs everybody mixes up
-        for ((drawn, asked) in listOf('シ' to 'ツ', 'ツ' to 'シ', 'ソ' to 'ン', 'ン' to 'ソ', 'ぬ' to 'め', 'め' to 'ぬ', 'る' to 'ろ', 'さ' to 'ち', 'は' to 'ほ', 'か' to 'が', 'わ' to 'ね', 'れ' to 'ね', 'ク' to 'タ')) {
-            val v = Judge.look(Shapes.of(drawn)!!.strokes, asked)
-            assertFalse("$drawn for $asked", v.right)
-            if (Shapes.of(drawn)!!.strokes.size == Shapes.of(asked)!!.strokes.size) assertEquals("$drawn for $asked", listOf(Remark.LooksLike(drawn)), v.remarks)
+    @Test fun anotherStrokeIsNot() {
+        val r = Random(8)
+        // from the wrong end; another stroke of the same sign (those that differ to the eye); a stroke of any other sign; a scribble
+        var back = 0; var backs = 0; var order = 0; var orders = 0; var any = 0; var anys = 0; var mess = 0
+        val soft = HashMap<String, Int>()
+        for (s in Shapes.all.values) repeat(6) {
+            val h = near(s.strokes, r, 1f)
+            for (i in h.indices) {
+                if (!(s.sign in "ヒビピ" && i == 0)) { backs++; if (Judge.stroke(h[i].reversed(), s.sign, i) == null) back++ }
+                for (j in h.indices) if (j != i && Judge.far(Line(s.strokes[j]), Line(s.strokes[i])) > .2f) { orders++; if (Judge.stroke(h[j], s.sign, i) == null) { order++; soft.merge("${s.sign} $j вместо $i", 1, Int::plus) } }
+            }
+            val o = Shapes.all.values.random(r); val j = o.strokes.indices.random(r); val i = h.indices.random(r)
+            if (Judge.far(Line(o.strokes[j]), Line(s.strokes[i])) > .2f) { anys++; if (Judge.stroke(near(o.strokes, r, 1f)[j], s.sign, i) == null) any++ }
+            if (Judge.stroke(List(12) { Pt(r.nextFloat(), r.nextFloat()) }, s.sign, i) == null) mess++
         }
+        println("Не та черта прошла: задом наперёд $back из $backs, не по порядку $order из $orders, чужая $any из $anys, каракули $mess; $soft")
+        assertTrue(back <= backs * .02); assertTrue(order <= orders * .03); assertTrue(any <= anys * .05); assertEquals(0, mess)
     }
 
     @Test fun remarks() {
         val a = Shapes.of('あ')!!.strokes
-        assertEquals(listOf(Remark.Order), Judge.look(listOf(a[1], a[0], a[2]), 'あ').remarks)
-        assertEquals(listOf(Remark.Backwards(0)), Judge.look(listOf(a[0].reversed(), a[1], a[2]), 'あ').remarks)
-        assertTrue("an order is not a mistake", Judge.look(listOf(a[1], a[0], a[2]), 'あ').right)
-        assertEquals(Remark.Missing(1), Judge.look(listOf(a[0], a[2]), 'あ').remarks.first())
-        assertFalse(Judge.look(emptyList(), 'あ').right)
-        assertFalse(Judge.look(listOf(listOf(Pt(.5f, .5f))), 'あ').right)
+        assertEquals(Remark.ORDER, Judge.stroke(a[1], 'あ', 0)); assertEquals(Remark.BACKWARDS, Judge.stroke(a[0].reversed(), 'あ', 0))
         val ki = Shapes.of('き')!!.strokes
-        val joined = Judge.look(listOf(ki[0], ki[1], ki[2] + ki[3]), 'き')
-        assertTrue("き in three strokes, as in print", joined.right); assertEquals(listOf(Remark.Count(4, 3)), joined.remarks)
-        // over the model: the right stroke, the next one instead, the right one from its end
-        assertNull(Judge.traced(a[0], 'あ', 0)); assertTrue(Judge.traced(a[1], 'あ', 0) is Remark.Crooked); assertEquals(Remark.Backwards(0), Judge.traced(a[0].reversed(), 'あ', 0))
-        for (s in Shapes.all.values) s.strokes.forEachIndexed { i, x -> assertNull("${s.sign} $i", Judge.traced(x, s.sign, i)) }
+        assertEquals("the lower bar first", Remark.ORDER, Judge.stroke(ki[1], 'き', 0))
+        assertEquals("as in print", Remark.JOINED, Judge.stroke(ki[2] + ki[3], 'き', 2))
+        assertEquals(Remark.SHORT, Judge.stroke(Line.begin(a[2], .5f), 'あ', 2))
+        assertEquals(Remark.WRONG, Judge.stroke(listOf(Pt(.1f, .9f), Pt(.9f, .9f), Pt(.9f, .1f)), 'あ', 0))
+        // only the way of the stroke tells these apart
+        assertNotNull("ツ for シ", Judge.stroke(Shapes.of('ツ')!!.strokes[2], 'シ', 2)); assertNotNull("ソ for ン", Judge.stroke(Shapes.of('ソ')!!.strokes[1], 'ン', 1))
+        assertNotNull(Judge.stroke(Shapes.of('シ')!!.strokes[2], 'ツ', 2)); assertNotNull(Judge.stroke(Shapes.of('ン')!!.strokes[1], 'ソ', 1))
+        assertNotNull("ろ for る", Judge.stroke(Shapes.of('ろ')!!.strokes[0], 'る', 0)); assertNotNull("ぬ for め", Judge.stroke(Shapes.of('ぬ')!!.strokes[1], 'め', 1))
+    }
+
+    @Test fun writingStrokeByStroke() {
+        val a = Shapes.of('あ')!!.strokes
+        var w = Writing('あ')
+        for (s in a) w = w.draw(s)
+        assertTrue(w.over); assertEquals(Grade.FINE, w.grade); assertSame("the sign is done", w, w.draw(a[0]))
+        w = Writing('あ').draw(a[2]).draw(a[0])
+        assertEquals(1, w.passed); assertNull("the remark goes with the right stroke", w.remark); w = w.draw(a[1]).draw(a[2]); assertEquals(Grade.FAIR, w.grade)
+        assertSame("a touch is not a stroke", w, w.draw(listOf(Pt(.5f, .5f))))
+        w = Writing('あ'); repeat(Writing.TRIES) { assertFalse(w.show); w = w.draw(a[2]) }
+        assertTrue("now it is shown", w.show); assertEquals(Grade.WRONG, w.grade); assertEquals(0, w.passed)
+        w = w.draw(a[0]); assertFalse(w.show); assertEquals(1, w.passed); assertEquals("a shown stroke is not remembered", Grade.WRONG, w.draw(a[1]).draw(a[2]).grade)
+        w = Writing('あ'); repeat(Writing.TRIES * 2 + 1) { w = w.draw(a[2]) }
+        assertEquals("nobody gets stuck", 1, w.passed)
     }
 }

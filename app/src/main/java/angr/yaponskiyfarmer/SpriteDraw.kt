@@ -38,13 +38,13 @@ private fun ink(s: Sprite): List<Inked> = inked.getOrPut(s) {
 }
 
 /** Draws [s] with its (0, 0) at (x, y). */
-fun DrawScope.sprite(s: Sprite, x: Float = 0f, y: Float = 0f, scale: Float = 1f, lean: Float = 0f) {
+fun DrawScope.sprite(s: Sprite, x: Float = 0f, y: Float = 0f, scale: Float = 1f, lean: Float = 0f, alpha: Float = 1f) {
     withTransform({
         translate(x, y)
         scale(scale, scale, Offset.Zero)
         if (lean != 0f) transform(Matrix().also { it.values[Matrix.SkewX] = lean })
     }) {
-        for (i in ink(s)) if (i.stroke != null) drawPath(i.path, i.color, style = i.stroke) else drawPath(i.path, i.color)
+        for (i in ink(s)) if (i.stroke != null) drawPath(i.path, i.color, alpha, i.stroke) else drawPath(i.path, i.color, alpha)
     }
 }
 

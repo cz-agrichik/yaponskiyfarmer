@@ -2,7 +2,6 @@ package angr.yaponskiyfarmer.core.learn
 
 import angr.yaponskiyfarmer.core.game.Balance
 import angr.yaponskiyfarmer.core.game.Save
-import angr.yaponskiyfarmer.core.game.Tutorial
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
@@ -25,8 +24,9 @@ object Study {
     fun pool(s: Save): List<Word> = Words.decks.flatMap { d ->
         if (d.exam) { if (d.id in s.off) d.words.filter { it.id in s.wanted } else d.words } else d.words.filter { it.id in s.wanted || it.id in s.words }
     }
-    fun round(s: Save, now: Long, rnd: Random = Random.Default) =
-        Round(pool(s), s.words, now, rnd, if (Tutorial.step(s) == Tutorial.Step.LEARN) Tutorial.FIRST_ROUND else Balance.ROUND, s.wanted, Words.n5)
+    /** Is there anything new to learn, and is the head not too full of half-learnt words? */
+    fun room(s: Save): Boolean = pool(s).let { p -> p.any { it.id !in s.words } && p.count { (s.words[it.id]?.level ?: 9) <= 1 } < Balance.SHAKY_MAX }
+    fun round(s: Save, now: Long, rnd: Random = Random.Default) = Round(pool(s), s.words, now, rnd, wanted = s.wanted, others = Words.n5)
 }
 
 /**

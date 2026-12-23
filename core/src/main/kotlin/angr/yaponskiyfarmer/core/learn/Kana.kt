@@ -46,14 +46,19 @@ object Kana {
     fun of(a: Alphabet) = all.filter { it.alphabet == a }
     fun plain(a: Alphabet) = all.filter { it.alphabet == a && it.kind == KanaKind.PLAIN }
 
-    /** The next row to learn: what is left of it. Empty — the alphabet is over. */
+    /** The next row to learn: what is left of it. Empty — the alphabet is over, or a lesson goes first ([waits]). */
     fun nextRow(a: Alphabet, s: Save): List<Sign> {
         val first = of(a).firstOrNull { it.text !in s.signs } ?: return emptyList()
+        if (!Course.open(first, s)) return emptyList()
         return of(a).filter { it.row == first.row && it.text !in s.signs }
     }
     fun due(a: Alphabet, s: Save, now: Long) = of(a).filter { (s.signs[it.text]?.due ?: Long.MAX_VALUE) <= now }
-    /** The alphabet to go on with: hiragana until all its plain signs are met. */
-    fun current(s: Save) = if (plain(Alphabet.HIRAGANA).any { it.text !in s.signs }) Alphabet.HIRAGANA else if (of(Alphabet.KATAKANA).any { it.text !in s.signs }) Alphabet.KATAKANA else Alphabet.HIRAGANA
+    /** The lesson the next row waits for: its id. */
+    fun waits(a: Alphabet, s: Save): String? = of(a).firstOrNull { it.text !in s.signs }?.takeIf { !Course.open(it, s) }?.let { Course.gate(it.alphabet, it.kind) }
+    fun any(a: Alphabet, s: Save) = of(a).any { it.text in s.signs }
+    fun shaky(a: Alphabet, s: Save) = of(a).count { (s.signs[it.text]?.level ?: 9) <= 1 }
+    /** The alphabet to go on with: hiragana, then katakana; one that waits for a lesson gives way to the other. */
+    fun current(s: Save) = Alphabet.entries.firstOrNull { nextRow(it, s).isNotEmpty() } ?: Alphabet.entries.firstOrNull { a -> of(a).any { it.text !in s.signs } } ?: Alphabet.HIRAGANA
 
     /** Can the player read this kana already? っ, ー and small ゃ ゅ ょ count with their neighbours. */
     fun readable(kana: String, s: Save): Boolean = kana.isNotEmpty() && kana.all { c ->
@@ -93,7 +98,7 @@ sealed interface SignCard {
  * A round of the alphabet: a new row (met and traced in twos and threes, then read, then written from memory) and what is due.
  * The same rules as for words: a mistake takes nothing away, the sign comes back at the end — after another look at the model.
  */
-class KanaRound(alphabet: Alphabet, save: Save, now: Long, private val rnd: Random = Random.Default) {
+class KanaRound(alphabet: Alphabet, save: Save, now: Long, private val rnd: Random = Random.Default, /** a new row may come, too */ fresh: Boolean = true) {
     private enum class Kind { LOOK, NEW, NEW_LAST, DUE, EARLY, RETRY }
     private class Step(val card: SignCard, val kind: Kind)
 
@@ -112,8 +117,7 @@ class KanaRound(alphabet: Alphabet, save: Save, now: Long, private val rnd: Rand
     init {
         val lesson = Tutorial.step(save) == Tutorial.Step.KANA
         val due = Kana.due(alphabet, save, now).sortedBy { states.getValue(it.text).due }.take(Balance.ROUND)
-        val shaky = pool.count { (states[it.text]?.level ?: 9) <= 1 }
-        val news = if (due.size >= Balance.ROUND || shaky >= Balance.SHAKY_MAX) emptyList() else Kana.nextRow(alphabet, save).take(if (lesson) Tutorial.FIRST_SIGNS else 5)
+        val news = if (!fresh || due.size >= Balance.ROUND || Kana.shaky(alphabet, save) >= Balance.SHAKY_MAX) emptyList() else Kana.nextRow(alphabet, save).take(if (lesson) Tutorial.FIRST_SIGNS else 5)
         val early = if (due.isEmpty() && news.isEmpty()) pool.filter { it.text in states }.sortedBy { states.getValue(it.text).due }.take(Balance.ROUND) else emptyList()
 
         for (part in news.chunked(if (news.size == 4) 2 else 3)) {

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import angr.yaponskiyfarmer.core.game.Balance
 import angr.yaponskiyfarmer.core.learn.Deck
+import angr.yaponskiyfarmer.core.learn.Strand
 import angr.yaponskiyfarmer.core.learn.Word
 import angr.yaponskiyfarmer.core.learn.Words
 
@@ -26,6 +27,8 @@ import angr.yaponskiyfarmer.core.learn.Words
 fun WordsScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(PinkSoft).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Header(Texts.words, { m.back() }, Texts.known(Words.n5.count { it.id in m.save.words }, Words.n5.size)) { RoundButton("?") { m.openHelp("decks") } }
     val open = remember { mutableStateListOf("start") }
+    val task = remember(m.save) { m.task(Strand.WORDS) }
+    if (task != null) Candy({ m.study(task) }, Modifier.padding(top = 10.dp).widthIn(max = 560.dp).fillMaxWidth()) { Label("${Texts.study}: ${Texts.task(task).lowercase()}", 17.sp, bold = true, color = Color.White) }
     LazyColumn(Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!m.voice.ready) item { Label(Texts.noVoice, 13.sp, color = InkSoft, modifier = Modifier.padding(4.dp)) }
         for (d in Words.decks) {

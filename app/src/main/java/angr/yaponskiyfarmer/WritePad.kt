@@ -17,24 +17,20 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import angr.yaponskiyfarmer.core.write.Pt
 import angr.yaponskiyfarmer.core.write.Shape
 import angr.yaponskiyfarmer.core.write.Stroke
+import angr.yaponskiyfarmer.core.write.Writing
+import angr.yaponskiyfarmer.core.write.even
+import angr.yaponskiyfarmer.core.write.length
 import kotlin.math.hypot
 import androidx.compose.ui.graphics.drawscope.Stroke as Pen
 
 private val Model = Color(0xFFE6DCE4)
 private val PadPaper = Color(0xFFFFFDF8)
-
-/** What is drawn on the pad: the finished strokes and the one under the finger. */
-class Drawing {
-    val strokes = mutableStateListOf<Stroke>()
-    var now by mutableStateOf<Stroke>(emptyList())
-    fun clear() { strokes.clear(); now = emptyList() }
-    fun undo() { if (strokes.isNotEmpty()) strokes.removeAt(strokes.size - 1) }
-}
 
 private fun DrawScope.ink(line: Stroke, color: Color, width: Float, part: Float = 1f) {
     if (line.isEmpty()) return
@@ -65,9 +61,7 @@ private fun DrawScope.paper() {
     drawLine(c, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.5.dp.toPx(), pathEffect = dash)
 }
 
-private fun length(s: Stroke) = s.zipWithNext().sumOf { (a, b) -> hypot(a.x - b.x, a.y - b.y).toDouble() }.toFloat()
-
-/** The sign writes itself, stroke after stroke, again and again. [from] — begin with this stroke, [only] — show just it over the grey sign. */
+/** The sign writes itself, stroke after stroke, again and again. */
 @Composable
 fun StrokeMovie(shape: Shape, modifier: Modifier = Modifier, color: Color = Ink) {
     var ms by remember(shape) { mutableLongStateOf(0L) }
@@ -88,26 +82,42 @@ fun StrokeMovie(shape: Shape, modifier: Modifier = Modifier, color: Color = Ink)
 }
 private const val GAP = 220f
 
+/** A stroke on its way: from under the finger into its place, or, refused, out of sight. */
+private class Moving(val line: Stroke, val index: Int, val born: Long)
+private const val SETTLE = 220f
+private const val FADE = 700f
+private const val POINTS = 40
+
 /**
- * The pad to write on with a finger. [model] — the grey sign to go over, with [passed] strokes done and the next one showing the way;
- * [answer] — the right sign shown under what was drawn. [onStroke] gets every finished stroke.
+ * The pad to write on with a finger, a stroke at a time. A stroke that is taken turns at once into the model's own one, so the sign comes
+ * out neat; one that isn't goes red and out. [guide] — the grey sign lies under the finger and the next stroke shows the way;
+ * without it the way is shown only when the stroke doesn't come out (Writing.show).
  */
 @Composable
-fun WritePad(drawing: Drawing, modifier: Modifier = Modifier, enabled: Boolean = true, model: Shape? = null, passed: Int = 0, answer: Shape? = null, tint: Color = Ink, onStroke: (Stroke) -> Unit = {}) {
-    val done by rememberUpdatedState(onStroke)
+fun WritePad(writing: Writing, guide: Boolean, modifier: Modifier = Modifier, onChange: (Writing) -> Unit) {
+    val state by rememberUpdatedState(writing)
+    val change by rememberUpdatedState(onChange)
+    val lines = writing.shape.strokes
+    var under by remember { mutableStateOf<Stroke>(emptyList()) }
+    var taken by remember { mutableStateOf<Moving?>(null) }
+    var refused by remember { mutableStateOf<Moving?>(null) }
+    // the clock is read only while drawing: the page itself isn't composed anew
     var ms by remember { mutableLongStateOf(0L) }
-    if (model != null && passed < model.strokes.size) LaunchedEffect(model, passed) { val start = withFrameMillis { it }; while (true) withFrameMillis { ms = it - start } }
+    LaunchedEffect(Unit) { while (true) withFrameMillis { ms = it } }
+    var turn by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(writing.passed, writing.show) { turn = withFrameMillis { it } }
+    val open = !writing.over
     Canvas(
-        modifier.aspectRatio(1f).clip(RoundedCornerShape(24.dp)).background(PadPaper).border(2.dp, if (enabled) Pink.copy(alpha = .5f) else PinkSoft, RoundedCornerShape(24.dp))
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
+        modifier.aspectRatio(1f).clip(RoundedCornerShape(24.dp)).background(PadPaper).border(2.dp, if (open) Pink.copy(alpha = .5f) else Leaf, RoundedCornerShape(24.dp))
+            .pointerInput(open) {
+                if (!open) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()   // the page under the pad must not scroll
                     fun pt(o: Offset) = Pt((o.x / size.width).coerceIn(0f, 1f), (o.y / size.height).coerceIn(0f, 1f))
                     val line = ArrayList<Pt>()
                     line += pt(down.position)
-                    drawing.now = line.toList()
+                    under = line.toList()
                     while (true) {
                         val e = awaitPointerEvent()
                         val c = e.changes.firstOrNull { it.id == down.id } ?: break
@@ -115,27 +125,35 @@ fun WritePad(drawing: Drawing, modifier: Modifier = Modifier, enabled: Boolean =
                         line += pt(c.position)
                         c.consume()
                         if (!c.pressed) break
-                        drawing.now = line.toList()
+                        under = line.toList()
                     }
-                    drawing.now = emptyList()
-                    drawing.strokes += line
-                    done(line)
+                    under = emptyList()
+                    val was = state
+                    val now = was.draw(line)
+                    if (now === was) return@awaitEachGesture
+                    val moving = Moving(even(line, POINTS), was.passed, ms)
+                    if (now.passed > was.passed) { taken = moving; refused = null } else refused = moving
+                    change(now)
                 }
             }
     ) {
         paper()
-        model?.let { m ->
-            m.strokes.forEachIndexed { i, s -> ink(s, if (i < passed) Ink else Model, .075f) }
-            m.strokes.getOrNull(passed)?.let { s ->
-                val run = 420f + 900f * length(s)
-                val t = (ms % (run + 700f)) / run
-                ink(s, Pink.copy(alpha = .45f), .045f, t.coerceIn(0f, 1f))
-                drawCircle(Pink, size.width * .032f, Offset(s[0].x * size.width, s[0].y * size.height))
-            }
+        if (guide) lines.forEach { ink(it, Model, .075f) }
+        val move = taken?.takeIf { ms - it.born < SETTLE }
+        for (i in 0 until writing.passed) {
+            if (move == null || move.index != i) { ink(lines[i], Ink, .075f); continue }
+            val t = ((ms - move.born) / SETTLE).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            val to = even(lines[i], POINTS)
+            ink(List(POINTS) { k -> Pt(move.line[k].x + (to[k].x - move.line[k].x) * t, move.line[k].y + (to[k].y - move.line[k].y) * t) }, lerp(PinkDark, Ink, t), .055f + .02f * t)
         }
-        answer?.strokes?.forEach { ink(it, Leaf.copy(alpha = .45f), .075f) }
-        // over the model the finger's trace is thin: what counts is the stroke that lights up
-        if (model == null) drawing.strokes.forEach { ink(it, tint, .055f) }
-        ink(drawing.now, if (model == null) tint else PinkDark, .05f)
+        if (guide || writing.show) lines.getOrNull(writing.passed)?.let { s ->
+            if (!guide) ink(s, Model, .075f)
+            val run = 420f + 900f * length(s)
+            val t = ((ms - turn).coerceAtLeast(0) % (run + 700f)) / run
+            ink(s, Pink.copy(alpha = .45f), .045f, t.coerceIn(0f, 1f))
+            drawCircle(Pink, size.width * .032f, Offset(s[0].x * size.width, s[0].y * size.height))
+        }
+        refused?.let { r -> val t = (ms - r.born) / FADE; if (t < 1f) ink(r.line, Red.copy(alpha = (1.4f - 1.4f * t).coerceIn(0f, 1f)), .055f) }
+        ink(under, PinkDark, .055f)
     }
 }

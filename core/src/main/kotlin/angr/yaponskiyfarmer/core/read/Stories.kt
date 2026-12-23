@@ -50,6 +50,8 @@ class Story(val id: String, val title: List<JaWord>, val titleRu: String, val ab
 object Stories {
     val all: List<Story> by lazy { parse(Stories::class.java.getResourceAsStream("/stories/all.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }) }
     fun of(id: String) = all.first { it.id == id }
+    /** What the librarian offers: the first one not read yet, they go from the easy to the hard; null — all are read. */
+    fun next(read: Set<String>): Story? = all.firstOrNull { it.id !in read }
 
     fun parse(text: String): List<Story> {
         val out = ArrayList<Story>()

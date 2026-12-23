@@ -169,10 +169,7 @@ private fun Verdict(m: GameModel, c: Card, right: Boolean?) {
 
 @Composable
 private fun ColumnScope.Summary(m: GameModel) = Page({
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Candy({ m.startRound() }, Modifier.weight(1f), Sky, SkyDark) { Label(Texts.again, 17.sp, bold = true, color = Color.White) }
-        Candy({ m.home() }, Modifier.weight(1f)) { Label(Texts.toFarm, 17.sp, bold = true, color = Color.White) }
-    }
+    NextButtons(m)
 }) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (p in Person.entries) Face(p, happy = true, size = 96.dp, back = Color(0xFFFFD9E3)) }
     Sheet {

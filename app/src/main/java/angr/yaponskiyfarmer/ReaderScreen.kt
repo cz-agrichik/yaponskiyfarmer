@@ -1,49 +1,85 @@
 package angr.yaponskiyfarmer
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import angr.yaponskiyfarmer.core.art.Art
+import angr.yaponskiyfarmer.core.art.Cat
+import angr.yaponskiyfarmer.core.art.LibraryRoom
 import angr.yaponskiyfarmer.core.art.Person
 import angr.yaponskiyfarmer.core.read.*
+import angr.yaponskiyfarmer.core.school.Mood
 
 private val Parchment = Color(0xFFFFF8EC)
 private val Marked = Color(0xFFFFE49B)
 
-/** The shelf. */
+private val covers = listOf(Color(0xFFD9656B), Color(0xFF5C93BD), Color(0xFF6FA96B), Color(0xFFE9A64B), Color(0xFF9A7FBE))
+
+/** The library: one comes here to read for oneself. The cat at the counter offers a story; any other may be taken as well. */
 @Composable
-fun BooksScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(PinkSoft).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    Header(Texts.books, { m.back() }) { RoundButton("?") { m.openHelp("reader") } }
+fun LibraryScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(Parchment).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Header(Texts.library, { m.back() }, Texts.booksRead(m.save.read.size, Stories.all.size)) { RoundButton("?") { m.openHelp("reader") } }
+    val next = remember(m.save.read) { Stories.next(m.save.read) }
     Column(Modifier.weight(1f).widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Label(Texts.booksAbout, 15.sp, color = InkSoft)
-        for (s in Stories.all) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Parchment).clickable(role = Role.Button) { m.openBook(s.id) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Label(s.titleRu, 20.sp, bold = true)
-            Label("${Ja.line(s.title, Script.KIRIJI)} · ${Ja.line(s.title, Script.KANJI)}", 14.sp, color = Pink, bold = true)
-            Label(s.about, 15.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val part = s.known(m.save.words.keys)
-                Box(Modifier.width(90.dp).height(8.dp).clip(CircleShape).background(Grey)) { Box(Modifier.fillMaxHeight().fillMaxWidth(part).background(Leaf)) }
-                Label(Texts.knownPart(part), 13.sp, color = InkSoft, modifier = Modifier.weight(1f))
-                if (s.id in m.save.read) Label("✓ ${Texts.readDone}", 13.sp, bold = true, color = LeafDark)
+        Counter(m)
+        for ((i, s) in Stories.all.withIndex()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 22.dp, bottomEnd = 22.dp)).background(Color.White).clickable(role = Role.Button) { m.openBook(s.id) }) {
+            Box(Modifier.width(16.dp).fillMaxHeight().background(covers[i % covers.size]))
+            Column(Modifier.padding(16.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (s === next) Label(Texts.catAdvises, 13.sp, bold = true, color = Color.White, modifier = Modifier.clip(CircleShape).background(Gold).padding(11.dp, 4.dp))
+                Label(s.titleRu, 20.sp, bold = true)
+                Label("${Ja.line(s.title, Script.KIRIJI)} · ${Ja.line(s.title, Script.KANJI)}", 14.sp, color = Pink, bold = true)
+                Label(s.about, 15.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val part = s.known(m.save.words.keys)
+                    Box(Modifier.width(90.dp).height(8.dp).clip(CircleShape).background(Grey)) { Box(Modifier.fillMaxHeight().fillMaxWidth(part).background(Leaf)) }
+                    Label(Texts.knownPart(part), 13.sp, color = InkSoft, modifier = Modifier.weight(1f))
+                    if (s.id in m.save.read) Label("✓ ${Texts.readDone}", 13.sp, bold = true, color = LeafDark)
+                }
             }
         }
+    }
+}
+
+/** The shelves, the counter and the cat. Stroke him, and he says something else. */
+@Composable
+private fun Counter(m: GameModel) = BoxWithConstraints(Modifier.fillMaxWidth().height(176.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)).clip(RoundedCornerShape(24.dp))) {   // large letters need a taller room
+    var strokes by rememberSaveable { mutableIntStateOf(0) }
+    val room = remember(maxWidth, maxHeight) { LibraryRoom(maxWidth.value, maxHeight.value) }
+    val lines = Texts.cat(m.save)
+    Canvas(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { strokes++ }) {
+        val k = size.width / room.w
+        sprite(room.back, 0f, 0f, k)
+        sprite(Cat.portrait(if (strokes == 0) Mood.CALM else if (strokes % 3 == 2) Mood.WONDER else Mood.HAPPY), room.catX * k, room.catY * k, k * room.scale)
+        sprite(room.front, 0f, 0f, k)
+        val y = room.mouth * k; val x = room.bubble * k
+        drawPath(Path().apply { moveTo(x + 2, y - 9 * k); lineTo(x - 11 * k, y + 2 * k); lineTo(x + 2, y + 9 * k); close() }, Paper)
+    }
+    // the words stand level with his mouth
+    Column(Modifier.padding(start = room.bubble.dp, end = 12.dp, top = 10.dp).fillMaxWidth().heightIn(min = (room.mouth + 8).dp).clip(RoundedCornerShape(18.dp)).background(Paper).padding(13.dp, 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Label(Texts.catName, 13.sp, bold = true, color = Pink)
+        Label(lines[strokes % lines.size], 14.sp)
     }
 }
 
