@@ -70,6 +70,9 @@ data class Save(
     val name: String = "",
     /** The language the player speaks: that of the game's texts. */
     val language: Language = Language.RU,
+    // since 0.8
+    /** The kanji learnt, by the sign: the same levels as the words'. */
+    val kanji: Map<String, WordState> = emptyMap(),
 ) {
     fun pace(k: Strand): Pace = plan[k] ?: Pace.NORMAL
     fun learns(k: Strand): Boolean = pace(k) != Pace.OFF
@@ -80,7 +83,7 @@ data class Save(
     fun finished(k: Strand): Save = copy(rounds = rounds + 1, last = k)
 
     /** The farm from the very beginning; everything learnt, the stories read and the choice of what to study stay. */
-    fun newGame() = Save(words = words, signs = signs, lessons = lessons, wanted = wanted, off = off, read = read, script = script, plan = plan, rounds = rounds, last = last, name = name, language = language)
+    fun newGame() = Save(words = words, signs = signs, lessons = lessons, wanted = wanted, off = off, read = read, script = script, plan = plan, rounds = rounds, last = last, name = name, language = language, kanji = kanji)
     /** As after the installation: only who plays stays, that is no progress. */
     fun wiped() = Save(name = name, language = language)
 
@@ -92,7 +95,7 @@ data class Save(
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         /** null — the text is not a save (or not of this field's size). */
         fun fromJson(text: String): Save? =
@@ -111,6 +114,8 @@ data class Save(
             }
             // 0.4 → 0.5: school became the second step, the first two words are no step any more: the course brings them itself
             if (s.version < 4) s = lesson { if (it in 2..7) it + 1 else it }.copy(version = 4)
+            // 0.7 → 0.8: the kanji can be learnt. Whoever chose only a thing or two at school didn't ask for them
+            if (s.version < 5) s = s.copy(version = 5, plan = if ((Strand.taught - Strand.KANJI).count { s.learns(it) } <= 2) s.plan + (Strand.KANJI to Pace.OFF) else s.plan)
             return s
         }
     }

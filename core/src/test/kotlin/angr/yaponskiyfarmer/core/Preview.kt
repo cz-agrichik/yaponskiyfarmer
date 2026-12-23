@@ -3,6 +3,8 @@ package angr.yaponskiyfarmer.core
 import angr.yaponskiyfarmer.core.art.*
 import angr.yaponskiyfarmer.core.school.*
 import angr.yaponskiyfarmer.core.game.*
+import angr.yaponskiyfarmer.core.learn.Glyphs
+import angr.yaponskiyfarmer.core.write.Shapes
 import java.awt.*
 import java.awt.geom.AffineTransform
 import java.awt.geom.Path2D
@@ -100,6 +102,15 @@ object Preview {
         image(1300, 1000, File(dir, "teachers.png")) {
             color = Color(0xFFF1D6); fillRect(0, 0, 1300, 1000)
             Teacher.entries.forEachIndexed { r, t -> Mood.entries.forEachIndexed { i, m -> at(190f + i * 420, 290f + r * 480, 2f) { draw(Teachers.portrait(t, m)) } } }
+        }
+        // all the kanji by their strokes, with the brush the app writes them with (WritePad.kt); the first stroke is pink
+        image(1820, 1120, File(dir, "kanji.png")) {
+            color = Color(0xFFFDF8); fillRect(0, 0, 1820, 1120)
+            Glyphs.all.forEachIndexed { i, g ->
+                val x = 10 + i % 13 * 139; val y = 10 + i / 13 * 139; val s = Shapes.of(g.sign)!!.strokes
+                stroke = BasicStroke(128 * (.082f - .0032f * s.size).coerceIn(.036f, .07f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+                s.forEachIndexed { n, l -> color = if (n == 0) Color(0xF2668B) else Color(0x4A3B52); val p = java.awt.geom.Path2D.Float(); l.forEachIndexed { k, q -> if (k == 0) p.moveTo(x + q.x * 128, y + q.y * 128) else p.lineTo(x + q.x * 128, y + q.y * 128) }; draw(p) }
+            }
         }
         // the library: a small phone, a usual one, one lying on its side
         image(1800, 1500, File(dir, "library.png")) {

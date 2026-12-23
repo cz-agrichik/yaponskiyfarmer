@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke as Pen
 
 private val Model = Color(0xFFE6DCE4)
 private val PadPaper = Color(0xFFFFFDF8)
+/** The brush: the more strokes in a sign, the finer. */
+private val Shape.pen: Float get() = if (sign < '一') .075f else (.082f - .0032f * strokes.size).coerceIn(.036f, .07f)
 
 private fun DrawScope.ink(line: Stroke, color: Color, width: Float, part: Float = 1f) {
     if (line.isEmpty()) return
@@ -66,16 +68,18 @@ private fun DrawScope.paper() {
 fun StrokeMovie(shape: Shape, modifier: Modifier = Modifier, color: Color = Ink) {
     var ms by remember(shape) { mutableLongStateOf(0L) }
     LaunchedEffect(shape) { val start = withFrameMillis { it }; while (true) withFrameMillis { ms = it - start } }
-    val times = remember(shape) { shape.strokes.map { 260f + 900f * length(it) } }
+    // fourteen strokes at the pace of three would be a long film
+    val pace = if (shape.strokes.size > 6) .75f else 1f
+    val times = remember(shape) { shape.strokes.map { (260f + 900f * length(it)) * pace } }
     val whole = times.sum() + GAP * times.size + 1400f
     Canvas(modifier.aspectRatio(1f).clip(RoundedCornerShape(24.dp)).background(PadPaper).border(2.dp, PinkSoft, RoundedCornerShape(24.dp))) {
         paper()
-        shape.strokes.forEach { ink(it, Model, .075f) }
+        shape.strokes.forEach { ink(it, Model, shape.pen) }
         var t = ms % whole
         for ((i, s) in shape.strokes.withIndex()) {
             if (t <= 0) break
             val part = (t / times[i]).coerceAtMost(1f)
-            ink(s, if (part < 1f) Pink else color, .075f, part)
+            ink(s, if (part < 1f) Pink else color, shape.pen, part)
             t -= times[i] + GAP
         }
     }
@@ -138,22 +142,23 @@ fun WritePad(writing: Writing, guide: Boolean, modifier: Modifier = Modifier, on
             }
     ) {
         paper()
-        if (guide) lines.forEach { ink(it, Model, .075f) }
+        val pen = writing.shape.pen
+        if (guide) lines.forEach { ink(it, Model, pen) }
         val move = taken?.takeIf { ms - it.born < SETTLE }
         for (i in 0 until writing.passed) {
-            if (move == null || move.index != i) { ink(lines[i], Ink, .075f); continue }
+            if (move == null || move.index != i) { ink(lines[i], Ink, pen); continue }
             val t = ((ms - move.born) / SETTLE).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
             val to = even(lines[i], POINTS)
-            ink(List(POINTS) { k -> Pt(move.line[k].x + (to[k].x - move.line[k].x) * t, move.line[k].y + (to[k].y - move.line[k].y) * t) }, lerp(PinkDark, Ink, t), .055f + .02f * t)
+            ink(List(POINTS) { k -> Pt(move.line[k].x + (to[k].x - move.line[k].x) * t, move.line[k].y + (to[k].y - move.line[k].y) * t) }, lerp(PinkDark, Ink, t), pen * (.73f + .27f * t))
         }
         if (guide || writing.show) lines.getOrNull(writing.passed)?.let { s ->
-            if (!guide) ink(s, Model, .075f)
+            if (!guide) ink(s, Model, pen)
             val run = 420f + 900f * length(s)
             val t = ((ms - turn).coerceAtLeast(0) % (run + 700f)) / run
-            ink(s, Pink.copy(alpha = .45f), .045f, t.coerceIn(0f, 1f))
-            drawCircle(Pink, size.width * .032f, Offset(s[0].x * size.width, s[0].y * size.height))
+            ink(s, Pink.copy(alpha = .45f), pen * .6f, t.coerceIn(0f, 1f))
+            drawCircle(Pink, size.width * pen * .43f, Offset(s[0].x * size.width, s[0].y * size.height))
         }
-        refused?.let { r -> val t = (ms - r.born) / FADE; if (t < 1f) ink(r.line, Red.copy(alpha = (1.4f - 1.4f * t).coerceIn(0f, 1f)), .055f) }
-        ink(under, PinkDark, .055f)
+        refused?.let { r -> val t = (ms - r.born) / FADE; if (t < 1f) ink(r.line, Red.copy(alpha = (1.4f - 1.4f * t).coerceIn(0f, 1f)), pen * .73f) }
+        ink(under, PinkDark, pen * .73f)
     }
 }

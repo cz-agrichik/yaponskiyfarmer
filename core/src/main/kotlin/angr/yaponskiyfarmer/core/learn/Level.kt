@@ -9,7 +9,7 @@ import angr.yaponskiyfarmer.core.school.Lessons
 /** What the level N5 is made of. [weight] — its share of the whole way, about as much work as it takes; together — 100. */
 enum class Strand(val weight: Int) {
     HIRAGANA(10), KATAKANA(10), WORDS(35), GRAMMAR(20), KANJI(15), IDEAS(10);
-    companion object { /** What the game can teach already, in the order of the school's list. */ val taught = listOf(IDEAS, HIRAGANA, KATAKANA, WORDS, GRAMMAR) }
+    companion object { /** What the game can teach already, in the order of the school's list. */ val taught = listOf(IDEAS, HIRAGANA, KATAKANA, KANJI, WORDS, GRAMMAR) }
 }
 
 /** How much of a strand is behind. */
@@ -22,7 +22,7 @@ object Level {
         Strand.KATAKANA -> Kana.of(Alphabet.KATAKANA).let { l -> Part(k, l.count { it.text in s.signs }, l.size) }
         Strand.WORDS -> Part(k, Words.n5.count { it.id in s.words }, Words.n5.size)
         Strand.GRAMMAR -> Part(k, N5.grammar.count { learnt(it, s) }, N5.grammar.size)
-        Strand.KANJI -> Part(k, 0, N5.kanji.size)     // there is only the reference book so far; nothing to count
+        Strand.KANJI -> Part(k, Glyphs.all.count { it.text in s.kanji }, Glyphs.all.size)
         Strand.IDEAS -> ideas.let { l -> Part(k, l.count { it.id in s.lessons }, l.size) }
     }
     fun parts(s: Save): List<Part> = Strand.entries.map { part(it, s) }
@@ -46,13 +46,15 @@ object Level {
         val strand: Strand
         class Talk(val lesson: Lesson) : Stop { override val strand get() = lesson.strand }
         class Signs(val alphabet: Alphabet, val kind: KanaKind?) : Stop { override val strand get() = alphabet.strand; val signs: List<Sign> = Kana.of(alphabet).filter { kind == null || it.kind == kind } }
+        /** The kanji one lesson opens. */
+        class Kanji(val gate: String) : Stop { override val strand get() = Strand.KANJI; val list: List<Glyph> = Glyphs.steps.filter { it.gate == gate }.flatMap { it.list } }
     }
     /** Lessons and signs in the order the course gives them; the words go along all the way. */
     val road: List<Stop> by lazy {
-        val after = mapOf("hiragana" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.PLAIN), "voiced" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.VOICED), "combos" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.SMALL), "katakana" to Stop.Signs(Alphabet.KATAKANA, null))
+        val after = mapOf("hiragana" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.PLAIN), "voiced" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.VOICED), "combos" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.SMALL), "katakana" to Stop.Signs(Alphabet.KATAKANA, null)) + Glyphs.steps.map { it.gate }.distinct().associateWith { Stop.Kanji(it) }
         Lessons.all.flatMap { listOfNotNull(Stop.Talk(it), after[it.id]) }
     }
     /** The road of the subjects chosen at school. */
     fun road(s: Save): List<Stop> = road.filter { s.learns(it.strand) }
-    fun done(x: Stop, s: Save): Boolean = when (x) { is Stop.Talk -> x.lesson.id in s.lessons; is Stop.Signs -> x.signs.all { it.text in s.signs } }
+    fun done(x: Stop, s: Save): Boolean = when (x) { is Stop.Talk -> x.lesson.id in s.lessons; is Stop.Signs -> x.signs.all { it.text in s.signs }; is Stop.Kanji -> x.list.all { it.text in s.kanji } }
 }

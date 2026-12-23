@@ -132,17 +132,8 @@ private fun Paragraph(m: GameModel, sentences: List<Sentence>, script: Script, p
                 Modifier.clip(RoundedCornerShape(8.dp)).background(if (picked?.second === t) Marked else if (picked?.first === s) Color(0x33FFD36B) else Color.Transparent)
                     .clickable(role = Role.Button) { onPick(s, t) }.padding(horizontal = 3.dp, vertical = 3.dp)
                     .drawBehind { if (line != null) drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 2.dp.toPx(), StrokeCap.Round) },
-            ) { if (script == Script.KANJI) Ruby(t.ja) else Label(t.ja.show(script), 22.sp) }
+            ) { if (script == Script.KANJI) Ruby(t.ja) { firm(it, m) } else Label(t.ja.show(script), 22.sp) }
         }
-    }
-}
-
-/** Kanji with the kana over them. */
-@Composable
-private fun Ruby(w: JaWord) = Row(verticalAlignment = Alignment.Bottom) {
-    for ((text, ruby) in w.parts) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Label(ruby ?: "", 10.sp, color = InkSoft)
-        Label(text, 23.sp)
     }
 }
 

@@ -452,6 +452,6 @@ private fun TestPanel(m: GameModel) = Panel({ m.sheet = null }) {
     Label("Для проверки", 21.sp, bold = true)
     Candy({ m.testGift() }, Modifier.fillMaxWidth(), Gold, GoldDark) { Label("+50 лепестков, +500 монет, +50 урожая", color = Color.White, bold = true) }
     Candy({ m.testRipen() }, Modifier.fillMaxWidth(), Leaf, LeafDark) { Label("Всё созрело", color = Color.White, bold = true) }
-    Candy({ m.testDue() }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label("Все слова и буквы пора повторить", color = Color.White, bold = true) }
+    Candy({ m.testDue() }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label("Всё выученное пора повторить", color = Color.White, bold = true) }
     Candy({ m.testLessons() }, Modifier.fillMaxWidth(), Color(0xFF9B7FC4), Color(0xFF7A60A3)) { Label("Все уроки пройдены / не пройдены", color = Color.White, bold = true) }
 }

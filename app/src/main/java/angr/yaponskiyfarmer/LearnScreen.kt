@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import angr.yaponskiyfarmer.core.art.Art
 import angr.yaponskiyfarmer.core.art.Person
 import angr.yaponskiyfarmer.core.learn.Card
+import angr.yaponskiyfarmer.core.learn.Glyphs
 import angr.yaponskiyfarmer.core.learn.Kana
 import angr.yaponskiyfarmer.core.learn.Kiriji
 import angr.yaponskiyfarmer.core.learn.Word
@@ -139,9 +140,13 @@ private fun Tile(text: String, back: Color, onClick: () -> Unit) = Box(
     Modifier.size(68.dp, 58.dp).clip(RoundedCornerShape(18.dp)).background(back).clickable(enabled = text.isNotEmpty(), role = Role.Button, onClick = onClick), Alignment.Center,
 ) { Label(text, 21.sp, bold = true) }
 
-/** The word in kana — as soon as all its signs are met in the alphabet. */
+/** The word as it is really written: in kana — as soon as all its signs are met in the alphabet, in kanji — as soon as they are learnt. */
 @Composable
-private fun KnownKana(m: GameModel, w: Word) { if (Kana.readable(w.kana, m.save)) Label(w.kana, 24.sp, color = SkyDark) }
+private fun KnownKana(m: GameModel, w: Word) {
+    val kanji = Glyphs.known(w.kanji, m.save)
+    if (kanji) Label(w.kanji, 32.sp, color = Violet)
+    if (Kana.readable(w.kana, m.save)) Label(w.kana, if (kanji) 18.sp else 24.sp, color = SkyDark)
+}
 
 @Composable
 private fun Question(m: GameModel, w: Word, ask: String, big: String, sound: Boolean, right: Boolean?) {

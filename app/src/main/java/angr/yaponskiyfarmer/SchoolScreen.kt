@@ -28,7 +28,6 @@ import angr.yaponskiyfarmer.core.school.Lesson
 import angr.yaponskiyfarmer.core.school.Mood
 
 private val Board = Color(0xFFFFF8EC)
-private val Violet = Color(0xFF9B7FC4)
 private fun color(k: Strand) = when (k) { Strand.HIRAGANA -> Pink; Strand.KATAKANA -> Sky; Strand.WORDS -> Leaf; Strand.GRAMMAR -> Gold; Strand.KANJI -> Violet; Strand.IDEAS -> Color(0xFFE88F5A) }
 
 /** A page on cream paper: the school and the settings. */
@@ -78,9 +77,9 @@ private fun PlanCard(m: GameModel) = Column(Modifier.fillMaxWidth().clip(Rounded
     Label(if (stuck) Texts.planLast else Texts.planAbout, 14.sp, bold = stuck, color = if (stuck) Red else InkSoft)
     val on = Strand.taught.filter { s.learns(it) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((name, set) in listOf(Texts.planAll to Strand.taught, Texts.planLetters to listOf(Strand.HIRAGANA, Strand.KATAKANA), Texts.planWords to listOf(Strand.WORDS), Texts.planLessons to listOf(Strand.IDEAS, Strand.GRAMMAR)))
+        for ((name, set) in listOf(Texts.planAll to Strand.taught, Texts.planLetters to listOf(Strand.HIRAGANA, Strand.KATAKANA), Texts.planKanji to listOf(Strand.KANJI), Texts.planWords to listOf(Strand.WORDS), Texts.planLessons to listOf(Strand.IDEAS, Strand.GRAMMAR)))
             (set.size == on.size && set.all { it in on }).let { now ->
-                Label(name, 14.sp, bold = true, color = if (now) Color.White else InkSoft, align = TextAlign.Center, modifier = Modifier.weight(1f).clip(CircleShape).background(if (now) Pink else PinkSoft).clickable(role = Role.Button) { stuck = false; m.learnOnly(set) }.padding(vertical = 8.dp))
+                Label(name, 13.sp, bold = true, color = if (now) Color.White else InkSoft, align = TextAlign.Center, modifier = Modifier.weight(1f).clip(CircleShape).background(if (now) Pink else PinkSoft).clickable(role = Role.Button) { stuck = false; m.learnOnly(set) }.padding(vertical = 8.dp))
             }
     }
     for (k in Strand.taught) SubjectRow(m, k) { stuck = !m.setPace(k, it) }
@@ -109,7 +108,7 @@ private fun SubjectRow(m: GameModel, k: Strand, onPace: (Pace) -> Unit) = Column
 private fun Tile(p: Part, modifier: Modifier, onClick: () -> Unit) = Column(modifier.clip(RoundedCornerShape(16.dp)).background(color(p.strand).copy(alpha = .13f)).clickable(role = Role.Button, onClick = onClick).padding(11.dp, 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Label(Texts.strandSign(p.strand), 17.sp, bold = true, color = color(p.strand)); Label(Texts.strand(p.strand), 14.sp, bold = true) }
     Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White)) { Box(Modifier.fillMaxHeight().fillMaxWidth(p.share).clip(CircleShape).background(color(p.strand))) }
-    Label(if (p.strand == Strand.KANJI) Texts.kanjiLater(p.all) else "${p.done} из ${p.all}", 13.sp, color = InkSoft)
+    Label("${p.done} из ${p.all}", 13.sp, color = InkSoft)
 }
 
 /** A stop of the road: done, here, ahead. */
@@ -118,10 +117,10 @@ private fun StopRow(m: GameModel, x: Stop, here: Boolean, last: Boolean) {
     val s = m.save
     val done = Level.done(x, s)
     val lesson = (x as? Stop.Talk)?.lesson
-    val open = if (lesson != null) done || lesson.open(s) else x is Stop.Signs && (done || Course.open(x.signs[0], s))
+    val open = if (lesson != null) done || lesson.open(s) else done || when (x) { is Stop.Signs -> Course.open(x.signs[0], s); is Stop.Kanji -> Glyphs.open(x.list[0], s); else -> false }
     Row(
         Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(18.dp)).background(if (here) Color.White else Color.Transparent)
-            .clickable(enabled = open, role = Role.Button) { if (lesson != null) m.openLesson(lesson.id) else if (x is Stop.Signs) m.openAlphabet(x.alphabet) }.padding(horizontal = 6.dp),
+            .clickable(enabled = open, role = Role.Button) { if (lesson != null) m.openLesson(lesson.id) else if (x is Stop.Signs) m.openAlphabet(x.alphabet) else m.openKanji() }.padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.width(30.dp).fillMaxHeight().drawBehind { if (!last) drawLine(if (done) Leaf else Grey, Offset(size.width / 2, size.height / 2), Offset(size.width / 2, size.height), 4.dp.toPx()) }, Alignment.Center) {
@@ -135,9 +134,12 @@ private fun StopRow(m: GameModel, x: Stop, here: Boolean, last: Boolean) {
             } else if (x is Stop.Signs) {
                 Label(Texts.signs(x.alphabet, x.kind), 16.sp, bold = true, color = color(if (x.alphabet == Alphabet.HIRAGANA) Strand.HIRAGANA else Strand.KATAKANA))
                 Label(Texts.known(x.signs.count { it.text in s.signs }, x.signs.size), 13.sp, color = InkSoft)
+            } else if (x is Stop.Kanji) {
+                Label(Texts.glyphs(x.list), 16.sp, bold = true, color = Violet)
+                Label(Texts.known(x.list.count { it.text in s.kanji }, x.list.size), 13.sp, color = InkSoft)
             }
         }
-        if (lesson != null) Box(Modifier.alpha(if (open) 1f else .45f)) { TeacherFace(lesson.teacher, if (done) Mood.HAPPY else Mood.CALM, 42.dp) } else if (x is Stop.Signs) Label(x.signs[0].text, 26.sp, bold = true, color = InkSoft, modifier = Modifier.width(42.dp), align = TextAlign.Center)
+        if (lesson != null) Box(Modifier.alpha(if (open) 1f else .45f)) { TeacherFace(lesson.teacher, if (done) Mood.HAPPY else Mood.CALM, 42.dp) } else Label(if (x is Stop.Signs) x.signs[0].text else (x as Stop.Kanji).list[0].text, 26.sp, bold = true, color = InkSoft, modifier = Modifier.width(42.dp), align = TextAlign.Center)
     }
 }
 

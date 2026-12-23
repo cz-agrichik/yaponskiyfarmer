@@ -26,8 +26,10 @@ object Balance {
     // cards
     const val ROUND = 8              // questions in a round
     const val NEW_PER_ROUND = 4
+    const val NEW_KANJI = 3          // each is met, traced, recognised, read and written: more is too much at once
     const val SHAKY_MAX = 12         // this many words on level 1 — no new ones until they are repeated
     const val LEVEL_MAX = 5
+    const val KANJI_FIRM = 3         // from this level on the reader doesn't write the reading over a kanji
     const val KOTO_ANSWER = 1        // a right answer
     const val KOTO_DUE = 2           // a right answer on a word that was due
     const val KOTO_LESSON = 2       // a test in a lesson answered at the first try, once

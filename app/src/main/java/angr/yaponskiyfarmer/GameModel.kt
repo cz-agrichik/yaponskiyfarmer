@@ -34,6 +34,9 @@ sealed interface Place {
     data object Alphabet : Place
     data object KanaRound : Place
     data class SignPage(val text: String) : Place
+    data object Kanji : Place
+    data object KanjiRound : Place
+    data class GlyphPage(val text: String) : Place
     data object Library : Place
     data class Book(val id: String) : Place
     /** null — the contents. */
@@ -77,7 +80,7 @@ class GameModel(private val file: File, val voice: Voice) {
             stack.size > 1 -> { leave(stack.removeAt(stack.size - 1)) }
         }
     }
-    private fun leave(p: Place) { when (p) { Place.Learn -> round = null; Place.KanaRound -> kana = null; else -> {} } }
+    private fun leave(p: Place) { when (p) { Place.Learn -> round = null; Place.KanaRound -> kana = null; Place.KanjiRound -> glyphs = null; else -> {} } }
     fun home() { while (stack.size > 1) leave(stack.removeAt(stack.size - 1)); sheet = null }
     private fun go(p: Place) { if (place != p) stack += p }
 
@@ -91,12 +94,15 @@ class GameModel(private val file: File, val voice: Voice) {
         Strand.KATAKANA -> openAlphabet(Alphabet.KATAKANA)
         Strand.WORDS -> openWords()
         Strand.GRAMMAR -> go(Place.Grammar)
-        Strand.KANJI -> openHelp("kanji")
+        Strand.KANJI -> openKanji()
         Strand.IDEAS -> go(Place.Ideas)
     }
     fun openSign(text: String) = go(Place.SignPage(text))
     /** To the neighbour: «back» still leads to the table, not through all the signs. */
     fun turnSign(text: String) { stack.removeAt(stack.size - 1); go(Place.SignPage(text)) }
+    fun openKanji() = go(Place.Kanji)
+    fun openGlyph(text: String) = go(Place.GlyphPage(text))
+    fun turnGlyph(text: String) { stack.removeAt(stack.size - 1); go(Place.GlyphPage(text)) }
     fun openLibrary() = go(Place.Library)
     fun openBook(id: String) = go(Place.Book(id))
     fun openHelp(article: String? = null) {
@@ -116,6 +122,7 @@ class GameModel(private val file: File, val voice: Voice) {
         Act.SETTINGS -> openSettings()
         Act.LIBRARY -> openLibrary()
         Act.KANA -> openAlphabet()
+        Act.KANJI -> openKanji()
         Act.WORDS -> openWords()
     }
 
@@ -177,12 +184,13 @@ class GameModel(private val file: File, val voice: Voice) {
     /** Does [t] — exactly what the button promised. */
     fun study(t: Task) {
         val p = place
-        if (p == Place.Learn || p == Place.KanaRound || p is Place.Lesson) leave(stack.removeAt(stack.size - 1))   // from one round straight to the next: «back» doesn't go through them all
+        if (p == Place.Learn || p == Place.KanaRound || p == Place.KanjiRound || p is Place.Lesson) leave(stack.removeAt(stack.size - 1))   // from one round straight to the next: «back» doesn't go through them all
         when (t) {
             is Task.Talk -> openLesson(t.lesson.id)
             is Task.Signs -> startKana(t.alphabet, t.row.isNotEmpty())
             is Task.Words -> startRound()
-            is Task.Early -> if (t.alphabet == null) startRound() else startKana(t.alphabet!!)
+            is Task.Kanji -> startKanji(t.row.isNotEmpty())
+            is Task.Early -> t.strand.alphabet?.let { startKana(it) } ?: if (t.strand == Strand.KANJI) startKanji() else startRound()
             Task.Rest -> openSchool()
         }
     }
@@ -285,6 +293,37 @@ class GameModel(private val file: File, val voice: Voice) {
         if (r.card == null) put(save.finished(alphabet.strand))
     }
 
+    // ---------------------------------------------------------------- the kanji
+
+    private var glyphs: GlyphRound? = null
+    var glyphCard by mutableStateOf<GlyphCard?>(null); private set
+    var newGlyphs by mutableStateOf<List<Glyph>>(emptyList()); private set
+
+    fun startKanji(fresh: Boolean = true) {
+        val r = GlyphRound(save, now(), fresh = fresh)
+        glyphs = r
+        glyphCard = r.card
+        progress = 0f; earned = 0; newGlyphs = emptyList()
+        go(Place.KanjiRound)
+    }
+
+    fun answerGlyph(right: Boolean) {
+        val r = glyphs ?: return
+        val gain = r.answer(right, now())
+        earned = r.earned
+        put(save.copy(koto = save.koto + gain, kanji = r.progress), lesson = false)
+    }
+
+    fun nextGlyph(from: GlyphCard) {
+        val r = glyphs ?: return
+        if (r.card !== from) return
+        r.next()
+        progress = r.done.toFloat() / (r.done + r.left)
+        newGlyphs = r.newGlyphs.toList()
+        glyphCard = r.card
+        if (r.card == null) put(save.finished(Strand.KANJI))
+    }
+
     fun toggleDeck(id: String) = put(save.copy(off = if (id in save.off) save.off - id else save.off + id))
 
     // ---------------------------------------------------------------- the reader
@@ -305,7 +344,7 @@ class GameModel(private val file: File, val voice: Voice) {
 
     fun testGift() = put(save.copy(koto = save.koto + 50, coins = save.coins + 500, stock = Crop.entries.associateWith { save.has(it) + 50 }))
     fun testRipen() = put(save.copy(plots = save.plots.map { if (it.sownAt == null) it else it.copy(sownAt = 0) }))
-    fun testDue() = put(save.copy(words = save.words.mapValues { it.value.copy(due = 0) }, signs = save.signs.mapValues { it.value.copy(due = 0) }))
+    fun testDue() = put(save.copy(words = save.words.mapValues { it.value.copy(due = 0) }, signs = save.signs.mapValues { it.value.copy(due = 0) }, kanji = save.kanji.mapValues { it.value.copy(due = 0) }))
     fun testLessons() = put(save.copy(lessons = if (save.lessons.size == Lessons.all.size) emptySet() else Lessons.byId.keys))
 
     // ---------------------------------------------------------------- the file

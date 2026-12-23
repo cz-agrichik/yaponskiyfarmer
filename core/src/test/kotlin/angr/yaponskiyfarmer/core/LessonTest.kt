@@ -104,8 +104,10 @@ class LessonTest {
             when (t) {
                 is Task.Talk -> { assertTrue(t.lesson.open(s) && t.lesson.id !in s.lessons && s.learns(t.lesson.strand)); s = s.copy(lessons = s.lessons + t.lesson.id).finished(t.lesson.strand); log += t.lesson.id }
                 is Task.Signs, is Task.Early -> {
-                    val alphabet = if (t is Task.Signs) t.alphabet else (t as Task.Early).alphabet
-                    if (alphabet == null) { s = words(s, now, rnd).finished(Strand.WORDS); log += "слова~" } else {
+                    val alphabet = if (t is Task.Signs) t.alphabet else (t as Task.Early).strand.alphabet
+                    if (t is Task.Early) assertTrue("${t.strand} isn't wanted", s.learns(t.strand))
+                    if (t is Task.Early && t.strand == Strand.KANJI) { s = kanji(s, t, now, rnd); log += "кандзи~" }
+                    else if (alphabet == null) { s = words(s, now, rnd).finished(Strand.WORDS); log += "слова~" } else {
                         assertTrue("$alphabet isn't wanted", s.learns(alphabet.strand))
                         val row = (t as? Task.Signs)?.row.orEmpty()
                         val r = KanaRound(alphabet, s, now, rnd, row.isNotEmpty()); assertNotNull("an empty round", r.card)
@@ -116,10 +118,19 @@ class LessonTest {
                     }
                 }
                 is Task.Words -> { assertTrue(s.learns(Strand.WORDS)); s = words(s, now, rnd).finished(Strand.WORDS); log += "слова" }
+                is Task.Kanji -> { assertTrue(s.learns(Strand.KANJI)); s = kanji(s, t, now, rnd); log += t.row.joinToString("") { it.text }.ifEmpty { "кандзи" } }
                 Task.Rest -> log += "—"
             }
         }
         return s to log
+    }
+    private fun kanji(s: Save, t: Task, now: Long, rnd: Random): Save {
+        val row = (t as? Task.Kanji)?.row.orEmpty()
+        val r = GlyphRound(s, now, rnd, row.isNotEmpty()); assertNotNull("an empty round", r.card)
+        while (r.card != null) { if (r.needsAnswer) r.answer(rnd.nextInt(8) > 0, now); r.next() }
+        assertEquals("the task told the truth", row.map { it.text }.toSet(), r.newGlyphs.map { it.text }.toSet())
+        if (s.learns(Strand.IDEAS)) for (x in r.newGlyphs) assertTrue("${x.text} before its lesson", Glyphs.steps[x.step].gate in s.lessons)
+        return s.copy(kanji = r.progress).finished(Strand.KANJI)
     }
     private fun words(s: Save, now: Long, rnd: Random): Save {
         val r = Study.round(s, now, rnd); assertNotNull("an empty round", r.card)
@@ -131,10 +142,11 @@ class LessonTest {
         val new = Save(tutorial = Tutorial.OVER)
         for (seed in 1..6) {
             val (s, log) = study(new.copy(rounds = seed * 100), 120, seed)
-            if (seed == 1) println("Первые дни: ${log.take(60)}; за 120 дней букв ${s.signs.size}, слов ${s.words.size}, больше всего подряд одного и того же: ${longest(log.take(500))}")
+            if (seed == 1) println("Первые дни: ${log.take(60)}; за 120 дней букв ${s.signs.size}, слов ${s.words.size}, кандзи ${s.kanji.size}, больше всего подряд одного и того же: ${longest(log.take(500))}")
             assertEquals("the talks go before everything", listOf("syllables", "hiragana", "あいうえお"), log.take(3))
             assertEquals("every lesson came", Lessons.byId.keys, s.lessons); assertEquals("every sign came", Kana.all.size, s.signs.size)
-            assertTrue("words come, too: ${s.words.size}", s.words.size > 350)
+            assertTrue("words come, too: ${s.words.size}", s.words.size > 350); assertEquals("every kanji came", 103, s.kanji.size)
+            if (seed <= 2) println("Когда что: первый кандзи на ${log.indexOf("山川木") / 8 + 1}-й день, последний на ${log.indexOf("多少").let { if (it < 0) log.indexOfLast { x -> x.any { c -> c in '一'..'龯' } } else it } / 8 + 1}-й; катакана с ${log.indexOf("アイウエオ") / 8 + 1}-го по ${log.indexOf("ピャピュピョ") / 8 + 1}-й; последний урок на ${log.indexOfLast { it in Lessons.byId } / 8 + 1}-й")
             assertTrue("$log", "—" !in log)
         }
     }
@@ -147,6 +159,8 @@ class LessonTest {
         study(new.only(Strand.HIRAGANA), 40).let { (s, log) -> assertEquals("no talks — no gates", "あいうえお", log[0]); assertEquals(104, s.signs.size); assertTrue(s.words.isEmpty() && s.lessons.isEmpty()) }
         study(new.only(Strand.HIRAGANA, Strand.KATAKANA), 60).let { (s, log) -> assertEquals(208, s.signs.size); assertTrue("hiragana first", log.indexOf("アイウエオ") > log.indexOf("わをん")) }
         study(new.only(Strand.IDEAS, Strand.GRAMMAR), 5).let { (s, log) -> assertEquals("one after another, to the end", Lessons.byId.keys, s.lessons); assertEquals(Lessons.all.size, log.indexOf("—")) }
+        study(new.only(Strand.KANJI), 60).let { (s, log) -> assertEquals("山川木", log[0]); assertEquals(103, s.kanji.size); assertTrue(s.words.isEmpty() && s.signs.isEmpty() && s.lessons.isEmpty()) }
+        study(new.plan(Strand.KANJI, Pace.OFF)!!, 60).let { (s, _) -> assertTrue(s.kanji.isEmpty()); assertTrue("the talks about kanji don't wait for them", "whole" in s.lessons) }
         study(new.only(Strand.GRAMMAR), 3).let { (s, log) -> assertEquals("desu", log[0]); assertEquals(Lessons.all.filter { it.strand == Strand.GRAMMAR }.map { it.id }.toSet(), s.lessons) }
         study(new.plan(Strand.GRAMMAR, Pace.OFF)!!, 120).let { (s, _) -> assertEquals(Level.ideas.map { it.id }.toSet(), s.lessons); assertEquals(208, s.signs.size) }
         study(new.plan(Strand.IDEAS, Pace.OFF)!!, 60).let { (s, log) -> assertEquals("あいうえお", log[0]); assertTrue("desu" in s.lessons) }
@@ -169,21 +183,22 @@ class LessonTest {
         assertEquals("syllables", (Course.only(Strand.IDEAS, new, 0) as Task.Talk).lesson.id); assertTrue("words may be asked for at any time", (Course.only(Strand.WORDS, new, 0) as Task.Words).fresh)
         val s = new.copy(lessons = setOf("syllables", "hiragana"))
         assertEquals(5, (Course.only(Strand.HIRAGANA, s, 0) as Task.Signs).row.size)
-        assertTrue(Course.only(Strand.HIRAGANA, new.copy(signs = mapOf("あ" to WordState(3, 99))), 0) is Task.Early); assertNull(Course.only(Strand.KANJI, s, 0))
+        assertTrue(Course.only(Strand.HIRAGANA, new.copy(signs = mapOf("あ" to WordState(3, 99))), 0) is Task.Early); assertNull("the talk goes first", Course.only(Strand.KANJI, s, 0))
+        assertEquals("山川木", (Course.only(Strand.KANJI, s.copy(lessons = s.lessons + "kanji"), 0) as Task.Kanji).row.joinToString("") { it.text }); assertTrue(Course.only(Strand.KANJI, new.copy(kanji = mapOf("山" to WordState(3, 99))), 0) is Task.Early)
     }
 
     /** Where the player is: the strands of N5, the road, the points of grammar. */
     @Test fun level() {
         assertEquals(100, Strand.entries.sumOf { it.weight })
         assertEquals(0f, Level.share(Save()), 0f); assertTrue(Level.parts(Save()).all { it.done == 0 && it.all > 0 })
-        val full = Save(lessons = Lessons.byId.keys, signs = Kana.all.associate { it.text to WordState() }, words = Words.n5.associate { it.id to WordState() })
+        val full = Save(lessons = Lessons.byId.keys, signs = Kana.all.associate { it.text to WordState() }, words = Words.n5.associate { it.id to WordState() }, kanji = Glyphs.all.associate { it.text to WordState() })
         println("Всё, что есть в игре, — ${(Level.share(full) * 100).toInt()}% пути к N5; грамматики с уроками ${Level.part(Strand.GRAMMAR, full).done} из ${N5.grammar.size}, понятий ${Level.ideas.size}")
         assertTrue(Level.share(full) < 1f); assertTrue(Level.road.all { Level.done(it, full) })
         val desu = N5.grammar.first { it.id == "desu" }
         assertFalse("half of it", Level.learnt(desu, Save(lessons = setOf("desu")))); assertTrue(Level.learnt(desu, Save(lessons = setOf("desu", "not")))); assertFalse("no lesson yet", Level.learnt(N5.grammar.first { it.id == "tai" }, full))
-        val stops = Level.road.map { when (it) { is Level.Stop.Talk -> it.lesson.id; is Level.Stop.Signs -> it.signs[0].text } }
+        val stops = Level.road.map { when (it) { is Level.Stop.Talk -> it.lesson.id; is Level.Stop.Signs -> it.signs[0].text; is Level.Stop.Kanji -> it.list[0].text } }
         println("Дорога: $stops")
-        assertEquals(listOf("syllables", "hiragana", "あ", "strokes", "sounds", "voiced", "が"), stops.take(7)); assertEquals(Lessons.all.size + 4, stops.size)
+        assertEquals(listOf("syllables", "hiragana", "あ", "strokes", "sounds", "voiced", "が"), stops.take(7)); assertEquals(Lessons.all.size + 8, stops.size); assertEquals(listOf("kanji", "山"), stops.filter { it == "kanji" || it == "山" })
     }
 
     @Test fun lessonsGoFirst() {
@@ -199,6 +214,6 @@ class LessonTest {
         val ready = s.copy(signs = Kana.plain(Alphabet.HIRAGANA).associate { it.text to WordState(3, Long.MAX_VALUE) })
         assertEquals(20, (Course.next(ready.copy(words = words), 1) as Task.Words).due)
         assertEquals("あいうえお", (Course.next(s.copy(words = mapOf("mizu" to WordState(1, 0))), 1) as Task.Signs).row.joinToString("") { it.text })
-        assertTrue("nothing to do", Course.next(Save(tutorial = Tutorial.OVER, lessons = Lessons.byId.keys, signs = Kana.all.associate { it.text to WordState(5, 9) }, words = Words.n5.associate { it.id to WordState(5, 9) }), 1) is Task.Early)
+        assertTrue("nothing to do", Course.next(Save(tutorial = Tutorial.OVER, lessons = Lessons.byId.keys, signs = Kana.all.associate { it.text to WordState(5, 9) }, words = Words.n5.associate { it.id to WordState(5, 9) }, kanji = Glyphs.all.associate { it.text to WordState(5, 9) }), 1) is Task.Early)
     }
 }

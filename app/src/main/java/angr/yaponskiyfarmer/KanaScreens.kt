@@ -72,7 +72,7 @@ private fun SignCell(m: GameModel, x: Sign, modifier: Modifier) {
         Label(x.sound, 13.sp, bold = true, color = if (level == 0) InkSoft else LeafDark)
     }
 }
-private fun Color.over(b: Color) = Color(red * alpha + b.red * (1 - alpha), green * alpha + b.green * (1 - alpha), blue * alpha + b.blue * (1 - alpha))
+fun Color.over(b: Color) = Color(red * alpha + b.red * (1 - alpha), green * alpha + b.green * (1 - alpha), blue * alpha + b.blue * (1 - alpha))
 
 /** The hint with the sound in bold. */
 @Composable
@@ -104,7 +104,7 @@ fun SignScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().backg
             }
             when (way) {
                 0 -> { StrokeMovie(shape, Modifier.widthIn(max = 320.dp).fillMaxWidth()); if (m.voice.ready) SoundButton { m.voice.say(text) } }
-                else -> { var round by remember(way) { mutableIntStateOf(0) }; key(way, round) { Writer(x, guide = way == 1) { end -> if (end != null) Candy({ round++ }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label(Texts.onceMore, 17.sp, bold = true, color = Color.White) } } } }
+                else -> { var round by remember(way) { mutableIntStateOf(0) }; key(way, round) { Writer(x.text[0], guide = way == 1) { end -> if (end != null) Candy({ round++ }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label(Texts.onceMore, 17.sp, bold = true, color = Color.White) } } } }
             }
             x.hint?.let { Hint(it) }
             if (x.kind == KanaKind.VOICED) Hint(Texts.voicedAbout)
@@ -120,8 +120,8 @@ private fun endOf(w: Writing) = when (w.grade) { Grade.FINE -> End.FINE; Grade.F
 
 /** A sign written stroke by stroke: over the grey one ([guide]) or from memory. [onEnd] is called once; [foot] gets null while the sign isn't finished. */
 @Composable
-private fun Writer(x: Sign, guide: Boolean, onEnd: (End) -> Unit = {}, foot: @Composable (End?) -> Unit) {
-    var w by remember { mutableStateOf(Writing(x.text[0])) }
+fun Writer(x: Char, guide: Boolean, onEnd: (End) -> Unit = {}, foot: @Composable (End?) -> Unit) {
+    var w by remember { mutableStateOf(Writing(x)) }
     var forgot by remember { mutableStateOf(false) }
     val end = if (forgot) End.FORGOT else if (w.over) endOf(w) else null
     val pad = Modifier.widthIn(max = 320.dp).fillMaxWidth()
@@ -178,7 +178,7 @@ private fun MeetCard(m: GameModel, c: SignCard.Meet) {
 @Composable
 private fun TraceCard(m: GameModel, c: SignCard.Trace) {
     Label(Texts.trace(c.sign.ask), 20.sp, bold = true, align = TextAlign.Center)
-    Writer(c.sign, guide = true, { m.voice.say(c.sign.text) }) { end -> if (end != null) { LaunchedEffect(Unit) { delay(1500); m.nextSign(c) }; Next(m, c, color = Leaf, dark = LeafDark) } }
+    Writer(c.sign.text[0], guide = true, { m.voice.say(c.sign.text) }) { end -> if (end != null) { LaunchedEffect(Unit) { delay(1500); m.nextSign(c) }; Next(m, c, color = Leaf, dark = LeafDark) } }
 }
 
 @Composable
@@ -186,7 +186,7 @@ private fun WriteCard(m: GameModel, c: SignCard.Write) {
     LaunchedEffect(Unit) { m.voice.say(c.sign.text) }
     Label(Texts.write, 15.sp, bold = true, color = Pink)
     Label(c.sign.ask, 40.sp, bold = true)
-    Writer(c.sign, guide = false, { m.answerSign(it.right) }) { end ->
+    Writer(c.sign.text[0], guide = false, { m.answerSign(it.right) }) { end ->
         if (end != null) {
             if (end == End.FINE) LaunchedEffect(Unit) { delay(1500); m.nextSign(c) }
             Next(m, c, color = if (end.right) Leaf else Pink, dark = if (end.right) LeafDark else PinkDark)

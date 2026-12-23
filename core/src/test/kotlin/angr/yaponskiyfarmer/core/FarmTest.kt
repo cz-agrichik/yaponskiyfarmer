@@ -122,12 +122,12 @@ class FarmTest {
     /** Starting over: the farm alone, or the farm and the Japanese. Every field of the save has to be on one of the lists. */
     @Test fun startingOver() {
         val farm = setOf("version", "plots", "rice", "coins", "koto", "harvests", "rains", "sold", "tutorial", "tutorialPaid", "helpSeen", "stock", "grown", "orders", "ordersMade", "deliveries", "missions")
-        val japanese = setOf("words", "off", "wanted", "read", "script", "signs", "lessons", "plan", "rounds", "last")
+        val japanese = setOf("words", "off", "wanted", "read", "script", "signs", "lessons", "plan", "rounds", "last", "kanji")
         val person = setOf("name", "language")   // who plays: stays whatever is begun again
         fun fields(s: Save) = kotlinx.serialization.json.Json.parseToJsonElement(s.toJson()).let { it as kotlinx.serialization.json.JsonObject }
         assertEquals("a new field in Save: does it belong to the farm or to the Japanese? See Save.newGame", farm + japanese + person, fields(Save()).keys)
         val s = Orders.fill(Save(plots = Save().plots.map { it.copy(open = true) }, coins = 5, koto = 6, harvests = 7, words = mapOf("mizu" to WordState(2, 5)), rains = 1, tutorial = Tutorial.OVER, tutorialPaid = 9, helpSeen = true, off = setOf("food"), wanted = listOf("neko"), read = setOf("house"), script = "KANA",
-            signs = mapOf("あ" to WordState(3, 4)), stock = mapOf(Crop.RICE to 9), grown = mapOf(Crop.RICE to 99), deliveries = 3, missions = 1, lessons = setOf("syllables"), plan = mapOf(angr.yaponskiyfarmer.core.learn.Strand.WORDS to angr.yaponskiyfarmer.core.learn.Pace.MORE), rounds = 12, last = angr.yaponskiyfarmer.core.learn.Strand.WORDS, name = "Аня"))
+            signs = mapOf("あ" to WordState(3, 4)), stock = mapOf(Crop.RICE to 9), grown = mapOf(Crop.RICE to 99), deliveries = 3, missions = 1, lessons = setOf("syllables"), plan = mapOf(angr.yaponskiyfarmer.core.learn.Strand.WORDS to angr.yaponskiyfarmer.core.learn.Pace.MORE), rounds = 12, last = angr.yaponskiyfarmer.core.learn.Strand.WORDS, name = "Аня", kanji = mapOf("山" to WordState(2, 7))))
         val before = fields(s); val after = fields(s.newGame()); val new = fields(Save())
         for (f in farm) assertEquals(f, new[f], after[f])
         for (f in japanese) { assertEquals(f, before[f], after[f]); assertNotEquals("$f: nothing to see", new[f], after[f]) }

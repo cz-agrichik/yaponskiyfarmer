@@ -14,6 +14,8 @@ import angr.yaponskiyfarmer.core.game.Tutorial.Step
 import angr.yaponskiyfarmer.core.help.Help
 import angr.yaponskiyfarmer.core.help.ru
 import angr.yaponskiyfarmer.core.learn.Alphabet
+import angr.yaponskiyfarmer.core.learn.Glyph
+import angr.yaponskiyfarmer.core.learn.Glyphs
 import angr.yaponskiyfarmer.core.learn.Kana
 import angr.yaponskiyfarmer.core.learn.KanaKind
 import angr.yaponskiyfarmer.core.learn.Kiriji
@@ -45,6 +47,7 @@ object Texts {
             is Task.Talk -> "В школе новый урок: «${t.lesson.title}». Всё растёт, самое время сходить."
             is Task.Signs -> if (t.row.isNotEmpty()) "Всё растёт. Самое время для азбуки: ряд букв — и чай." else "Буквы пора повторить, пока не забылись."
             is Task.Words -> if (t.due > 0) "Слова соскучились: пора повторить." else "Всё растёт. Самое время поучить слова."
+            is Task.Kanji -> if (t.row.isNotEmpty()) "Всё растёт. Самое время для кандзи: пара знаков, и можно чай." else "Кандзи пора повторить, пока помнятся."
             is Task.Early -> "Лепестков маловато. Повторим знакомое?"
             Task.Rest -> "Всё, что вы выбрали учить, пройдено! В школе можно добавить темы."
         }
@@ -63,7 +66,8 @@ object Texts {
         is Task.Talk -> "Урок: ${t.lesson.title}"
         is Task.Signs -> if (t.row.isEmpty()) "Повторить буквы: ${t.due}" else "Буквы: ${t.row.joinToString(" ") { it.text }}"
         is Task.Words -> if (t.fresh) "Новые слова" else "Повторить слова: ${t.due}"
-        is Task.Early -> if (t.alphabet == null) "Знакомые слова" else "Знакомые буквы"
+        is Task.Kanji -> if (t.row.isEmpty()) "Повторить кандзи: ${t.due}" else "Кандзи: ${t.row.joinToString(" ") { it.text }}"
+        is Task.Early -> when (t.strand) { Strand.WORDS -> "Знакомые слова"; Strand.KANJI -> "Знакомые кандзи"; else -> "Знакомые буквы" }
         Task.Rest -> "Всё выбранное пройдено"
     }
 
@@ -73,6 +77,7 @@ object Texts {
     const val planAll = "Всё"
     const val planLetters = "Буквы"
     const val planWords = "Слова"
+    const val planKanji = "Кандзи"
     const val planLessons = "Уроки"
     fun subject(k: Strand) = when (k) { Strand.IDEAS -> "Уроки о языке и обычаях"; Strand.GRAMMAR -> "Уроки грамматики"; else -> strand(k) }
     fun pace(p: Pace) = when (p) { Pace.OFF -> "Не учить"; Pace.NORMAL -> "Обычно"; Pace.MORE -> "Чаще" }
@@ -80,8 +85,8 @@ object Texts {
     /** Why there is nothing to study in a subject now. */
     fun waits(k: Strand, s: Save): String {
         val a = when (k) { Strand.HIRAGANA -> Alphabet.HIRAGANA; Strand.KATAKANA -> Alphabet.KATAKANA; else -> null }
-        val gate = a?.let { Kana.waits(it, s) }
-        val next = if (a == null) Lessons.all.firstOrNull { it.strand == k && it.id !in s.lessons } else null
+        val gate = if (k == Strand.KANJI) Glyphs.waits(s) else a?.let { Kana.waits(it, s) }
+        val next = if (a == null && k != Strand.KANJI) Lessons.all.firstOrNull { it.strand == k && it.id !in s.lessons } else null
         return when { gate != null -> lessonFirst(Lessons.byId.getValue(gate)); next != null -> needs(next, s); else -> "Всё пройдено" }
     }
     fun booksRead(n: Int, all: Int) = "Прочитано $n из $all"
@@ -105,8 +110,8 @@ object Texts {
 
     const val restart = "Начать заново"
     fun restartTitle(all: Boolean) = if (all) "Стереть всё" else "Новая ферма"
-    fun restartGone(all: Boolean) = if (all) "Пропадёт и ферма, и японский: слова, буквы, уроки, прочитанные рассказы и выбор тем. Всё как при первом запуске." else "Ферма начнётся с четырёх полей и переезда: монеты, лепестки, земля, урожай и миссии пропадут."
-    fun restartStays(all: Boolean, s: Save) = if (all) "Останутся только имя и язык." else "Японский останется: слов ${s.words.size}, букв ${s.signs.size}, уроков ${s.lessons.size}, рассказов ${s.read.size}, и то, что вы выбрали учить."
+    fun restartGone(all: Boolean) = if (all) "Пропадёт и ферма, и японский: слова, буквы, кандзи, уроки, прочитанные рассказы и выбор тем. Всё как при первом запуске." else "Ферма начнётся с четырёх полей и переезда: монеты, лепестки, земля, урожай и миссии пропадут."
+    fun restartStays(all: Boolean, s: Save) = if (all) "Останутся только имя и язык." else "Японский останется: слов ${s.words.size}, букв ${s.signs.size}, кандзи ${s.kanji.size}, уроков ${s.lessons.size}, рассказов ${s.read.size}, и то, что вы выбрали учить."
     fun restartSure(all: Boolean) = if (all) "Точно стереть всё? Вернуть будет нельзя." else "Точно начать новую ферму? Старую вернуть будет нельзя."
     const val yes = "Да, заново"
     const val no = "Нет"
@@ -122,15 +127,16 @@ object Texts {
             is Need.Lesson -> "урок «${Lessons.byId.getValue(n.id).title}»"
             is Need.Signs -> (n.n - n.have(s)).let { "ещё $it ${plural(it, "буква", "буквы", "букв")}" }
             is Need.Words -> (n.n - s.words.size).let { "ещё $it ${plural(it, "слово", "слова", "слов")}" }
+            is Need.Kanji -> "ещё ${n.n - s.kanji.size} кандзи"
         }
     }
     fun percent(x: Float) = if (x > 0 && x < .01f) "<1%" else "${(x * 100).toInt()}%"
     const val wayToN5 = "пути к N5, начальному уровню"
     fun strand(k: Strand) = when (k) { Strand.HIRAGANA -> "Хирагана"; Strand.KATAKANA -> "Катакана"; Strand.WORDS -> "Слова"; Strand.GRAMMAR -> "Грамматика"; Strand.KANJI -> "Кандзи"; Strand.IDEAS -> "Понятия" }
     fun strandSign(k: Strand) = when (k) { Strand.HIRAGANA -> "あ"; Strand.KATAKANA -> "ア"; Strand.WORDS -> "語"; Strand.GRAMMAR -> "文"; Strand.KANJI -> "漢"; Strand.IDEAS -> "心" }
-    fun kanjiLater(n: Int) = "$n, пока справочник"
+    fun glyphs(l: List<Glyph>) = "Кандзи: от ${l.first().text} до ${l.last().text}"
     const val road = "Дорога"
-    const val roadAbout = "Уроки и буквы по порядку. Слова идут рядом всю дорогу и открывают новые уроки."
+    const val roadAbout = "Уроки, буквы и кандзи по порядку. Слова идут рядом всю дорогу и открывают новые уроки."
     const val youAreHere = "Вы здесь"
     fun signs(a: Alphabet, k: KanaKind?) = (if (a == Alphabet.HIRAGANA) "Хирагана" else "Катакана") + when (k) { KanaKind.PLAIN -> ": основные знаки"; KanaKind.VOICED -> ": со значками ゛ и ゜"; KanaKind.SMALL -> ": с маленькими や ゆ よ"; null -> ": все знаки" }
     fun taken(n: Int, all: Int) = "Пройдено $n из $all"
@@ -284,6 +290,11 @@ object Texts {
     const val notMet = "Ещё не встречали"
     val ways = listOf("Как пишется", "По образцу", "По памяти")
     const val newSign = "Новая буква"
+    const val newGlyph = "Новый кандзи"
+    const val whichGlyph = "Какой это знак?"
+    const val howWritten = "Как это пишут?"
+    const val kun = "кун"
+    const val on = "он"
     const val tryIt = "Попробую написать"
     fun trace(ask: String) = "Обведите: «$ask»"
     fun strokeOf(i: Int, n: Int, shown: Boolean) = "Черта $i из $n" + if (shown) ": ведите от розовой точки" else ""

@@ -44,6 +44,8 @@ sealed interface Need {
     /** So many hiragana signs. */
     class Signs(val n: Int) : Need { override fun met(s: Save) = have(s) >= n || !s.learns(Strand.HIRAGANA); fun have(s: Save) = Kana.of(Alphabet.HIRAGANA).count { it.text in s.signs }; override val time get() = if (n <= 46) n else 46 + 2 * (n - 46) }
     class Words(val n: Int) : Need { override fun met(s: Save) = s.words.size >= n || !s.learns(Strand.WORDS); override val time get() = 46 + 2 * n }
+    /** So many kanji: they begin after the hiragana and go along with the words. */
+    class Kanji(val n: Int) : Need { override fun met(s: Save) = s.kanji.size >= n || !s.learns(Strand.KANJI); override val time get() = 162 + 5 * n }
 }
 
 /** A lesson: a short talk with a teacher about one idea. [words] come first in the cards afterwards, [help] — where to read more. */
@@ -60,7 +62,7 @@ class Lesson(
 /** All the lessons in the order they are given: by what they need, not by the file. A new one: a block in resources/lessons — the notation is described there. */
 object Lessons {
     /** A file — a section of the school. */
-    private val files = listOf("writing", "grammar", "culture")
+    private val files = listOf("writing", "kanji", "grammar", "culture")
     const val GRAMMAR = "Грамматика"
     val all: List<Lesson> by lazy {
         val read = files.flatMap { parse(Lessons::class.java.getResourceAsStream("/lessons/$it.txt")!!.use { f -> f.readBytes().toString(Charsets.UTF_8) }) }
@@ -94,6 +96,7 @@ object Lessons {
     private fun need(t: String): Need = when {
         t.startsWith("буквы:") -> Need.Signs(t.substringAfter(':').toInt())
         t.startsWith("слова:") -> Need.Words(t.substringAfter(':').toInt())
+        t.startsWith("кандзи:") -> Need.Kanji(t.substringAfter(':').toInt())
         else -> Need.Lesson(t)
     }
 

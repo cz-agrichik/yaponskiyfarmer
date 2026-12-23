@@ -33,10 +33,10 @@ class Shape(val sign: Char, val paths: List<List<Seg>>) {
     }
 }
 
-/** The strokes of all the kana (KanjiVG). */
+/** The strokes of all the kana and of the kanji of N5 (KanjiVG). */
 object Shapes {
     val all: Map<Char, Shape> by lazy {
-        Shapes::class.java.getResourceAsStream("/kana/strokes.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }.lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        listOf("kana", "kanji").flatMap { f -> Shapes::class.java.getResourceAsStream("/$f/strokes.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }.lines() }.filter { it.isNotBlank() && !it.startsWith("#") }
             .associate { l -> val (c, d) = l.split(';', limit = 2); c[0] to Shape(c[0], d.split('|').map { SpriteBuilder.parse(it) }) }
     }
     fun of(sign: Char): Shape? = all[sign]
