@@ -1,11 +1,9 @@
 package angr.yaponskiyfarmer.core
 
-import angr.yaponskiyfarmer.core.game.Balance
 import angr.yaponskiyfarmer.core.game.Save
 import angr.yaponskiyfarmer.core.learn.*
 import org.junit.Assert.*
 import org.junit.Test
-import kotlin.random.Random
 
 private val FIRST = Words.decks[0].words
 
@@ -51,60 +49,8 @@ class LearnTest {
     @Test fun pool() {
         val rice = Words.all.first { it.kanji == "田んぼ" }
         val s = Save(wanted = listOf(rice.id), off = setOf("start"))
-        assertEquals(rice, (Study.round(s, 0, Random(1)).card as Card.Intro).word)
+        assertEquals(rice, Study.fresh(s.only(Strand.WORDS), 1).single())
         assertTrue(Study.pool(s).none { it in FIRST })
         assertTrue("words of the stories don't come unasked", rice !in Study.pool(Save()))
-    }
-
-    private fun play(r: Round, now: Long, right: (Card) -> Boolean = { true }): Int {
-        var n = 0
-        while (r.card != null) {
-            val c = r.card!!
-            when (c) {
-                is Card.Intro -> {}
-                is Card.Choice -> { assertEquals(4, c.options.map { it.ru }.toSet().size); assertTrue(c.word in c.options) }
-                is Card.Build -> { assertEquals(c.word.syllables.size + 2, c.tiles.size); assertTrue(c.tiles.containsAll(c.word.syllables)) }
-            }
-            if (c !is Card.Intro) { r.answer(right(c), now); n++ }
-            r.next()
-            assertTrue("the round must end", n < 200)
-        }
-        return n
-    }
-
-    @Test fun firstRound() {
-        val r = Round(FIRST, emptyMap(), 0, Random(1))
-        assertTrue(r.card is Card.Intro)
-        assertEquals(8, play(r, 0))
-        assertEquals(8, r.earned)
-        assertEquals(4, r.progress.size)
-        assertTrue(r.progress.values.all { it.level == 1 && it.due == Balance.repeatAfter(1) })
-    }
-
-    @Test fun mistakesComeBack() {
-        val seen = HashSet<Card>()
-        val wrongOnce = HashSet<String>()
-        val r = Round(FIRST, emptyMap(), 0, Random(2))
-        val n = play(r, 0) { c -> seen.add(c); !wrongOnce.add(c.word.id) }
-        assertEquals("each of 4 words was wrong once and asked again", 12, n)
-        assertEquals("a mistake takes nothing away", 8, r.earned)
-    }
-
-    /** A month of learning, a few rounds a day: all 40 words get met and climb to the top, whatever the luck. */
-    @Test fun monthOfLearning() {
-        for (seed in 0..20) {
-            val rnd = Random(seed)
-            var words: Map<String, WordState> = emptyMap()
-            for (day in 0 until 60) for (k in 0 until 4) {
-                val now = day * 86_400_000L + k * 20 * 60_000L
-                val r = Round(FIRST, words, now, rnd)
-                assertNotNull(r.card)
-                play(r, now) { rnd.nextInt(10) > 0 }
-                words = r.progress
-                assertTrue(words.values.count { it.level <= 1 } <= 40)
-            }
-            assertEquals(40, words.size)
-            assertTrue("seed $seed: ${words.values.count { it.level >= 4 }}", words.values.count { it.level >= 4 } >= 30)
-        }
     }
 }

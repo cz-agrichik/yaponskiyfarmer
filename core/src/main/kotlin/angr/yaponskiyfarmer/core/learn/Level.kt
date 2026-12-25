@@ -45,13 +45,19 @@ object Level {
     sealed interface Stop {
         val strand: Strand
         class Talk(val lesson: Lesson) : Stop { override val strand get() = lesson.strand }
-        class Signs(val alphabet: Alphabet, val kind: KanaKind?) : Stop { override val strand get() = alphabet.strand; val signs: List<Sign> = Kana.of(alphabet).filter { kind == null || it.kind == kind } }
+        /** The signs learnt after the lesson [gate] and before the next one that signs wait for. */
+        class Signs(val alphabet: Alphabet, val gate: String, val signs: List<Sign>) : Stop { override val strand get() = alphabet.strand }
         /** The kanji one lesson opens. */
         class Kanji(val gate: String) : Stop { override val strand get() = Strand.KANJI; val list: List<Glyph> = Glyphs.steps.filter { it.gate == gate }.flatMap { it.list } }
     }
     /** Lessons and signs in the order the course gives them; the words go along all the way. */
     val road: List<Stop> by lazy {
-        val after = mapOf("hiragana" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.PLAIN), "voiced" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.VOICED), "combos" to Stop.Signs(Alphabet.HIRAGANA, KanaKind.SMALL), "katakana" to Stop.Signs(Alphabet.KATAKANA, null)) + Glyphs.steps.map { it.gate }.distinct().associateWith { Stop.Kanji(it) }
+        // the signs go in their order: a new stop begins at the first one that waits for another lesson
+        val signs = Alphabet.entries.flatMap { a ->
+            var gate = -1
+            Kana.order.getValue(a).groupBy { x -> val l = Gates.last(x); if (l.strand == Strand.GRAMMAR) l.id else { gate = maxOf(gate, Lessons.all.indexOf(l)); Lessons.all[gate].id } }.map { (g, l) -> g to Stop.Signs(a, g, l) }
+        }.toMap()
+        val after = signs + Glyphs.steps.map { it.gate }.distinct().associateWith { Stop.Kanji(it) }
         Lessons.all.flatMap { listOfNotNull(Stop.Talk(it), after[it.id]) }
     }
     /** The road of the subjects chosen at school. */

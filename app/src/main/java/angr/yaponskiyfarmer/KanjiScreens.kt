@@ -1,6 +1,5 @@
 package angr.yaponskiyfarmer
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,7 +80,7 @@ private fun GlyphCell(m: GameModel, g: Glyph, modifier: Modifier) {
 @Composable
 private fun ReadingsLine(g: Glyph) = Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
     for ((name, list) in listOf(Texts.kun to g.info.kun, Texts.on to g.info.on)) if (list.isNotEmpty())
-        Label("$name: " + list.joinToString(", ") { "${Readings.hira(it).replace(".", "·")} ${g.info.kiriji(it)}" }, 15.sp, color = InkSoft, align = TextAlign.Center)
+        Label("$name: " + list.joinToString(", ") { "${Kana.hira(it).replace(".", "·")} ${g.info.kiriji(it)}" }, 15.sp, color = InkSoft, align = TextAlign.Center)
 }
 
 /** Words with the sign, each can be heard. */
@@ -100,7 +99,7 @@ fun GlyphScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().back
     val g = Glyphs.byText.getValue(text)
     val list = Glyphs.all.filter { it.text == text || it.text in m.save.kanji || Glyphs.open(it, m.save) }
     val i = list.indexOf(g)
-    Header("$text — ${g.short}", { m.back() }, m.save.kanji[text]?.let { Texts.level(it.level) } ?: Texts.notMet) {
+    Header("$text — ${g.short}", { m.back() }, m.save.kanji[text]?.let { Texts.signLevel(it.level) } ?: Texts.notMet) {
         list.getOrNull(i - 1)?.let { b -> RoundButton("‹") { m.turnGlyph(b.text) } }
         list.getOrNull(i + 1)?.let { b -> RoundButton("›") { m.turnGlyph(b.text) } }
     }
@@ -122,63 +121,46 @@ fun GlyphScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().back
 // ---------------------------------------------------------------- the round
 
 @Composable
-fun KanjiRoundScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(VioletSoft).safeDrawingPadding().padding(16.dp, 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    val card = m.glyphCard
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RoundButton("×") { m.back() }
-        val p by animateFloatAsState(if (card == null) 1f else m.progress)
-        Box(Modifier.weight(1f).height(14.dp).clip(CircleShape).background(Color.White)) { Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0f, 1f)).clip(CircleShape).background(Leaf)) }
-        Pill(Art.kotoIcon, "${m.earned}")
-    }
-    if (card == null) KanjiSummary(m) else key(card) {
-        Column(Modifier.weight(1f).widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-            when (card) {
-                is GlyphCard.Meet -> MeetGlyph(m, card)
-                is GlyphCard.Trace -> TraceGlyph(m, card)
-                is GlyphCard.Meaning -> MeaningCard(m, card)
-                is GlyphCard.Read -> ReadCard(m, card)
-                is GlyphCard.Spell -> SpellCard(m, card)
-                is GlyphCard.Write -> WriteGlyph(m, card)
-            }
-        }
-    }
+fun GlyphCardView(m: GameModel, card: GlyphCard) = when (card) {
+    is GlyphCard.Meet -> MeetGlyph(m, card)
+    is GlyphCard.Trace -> TraceGlyph(m, card)
+    is GlyphCard.Meaning -> MeaningCard(m, card)
+    is GlyphCard.Read -> ReadCard(m, card)
+    is GlyphCard.Spell -> SpellCard(m, card)
+    is GlyphCard.Write -> WriteGlyph(m, card)
 }
 
 @Composable
-private fun Next(m: GameModel, c: GlyphCard, right: Boolean, text: String = Texts.next) = Candy({ m.nextGlyph(c) }, Modifier.fillMaxWidth(), if (right) Leaf else Violet, if (right) LeafDark else VioletDark) { Label(text, 19.sp, bold = true, color = Color.White) }
+private fun Next(m: GameModel, c: GlyphCard, right: Boolean, text: String = Texts.next) = Candy({ m.next(c) }, Modifier.fillMaxWidth(), if (right) Leaf else Violet, if (right) LeafDark else VioletDark) { Label(text, 19.sp, bold = true, color = Color.White) }
 
 @Composable
 private fun MeetGlyph(m: GameModel, c: GlyphCard.Meet) {
     val g = c.glyph
     LaunchedEffect(Unit) { m.voice.say(g.examples[0].kana) }
     Label(Texts.newGlyph, 15.sp, bold = true, color = Violet)
-    StrokeMovie(Shapes.of(g.sign)!!, Modifier.widthIn(max = 230.dp).fillMaxWidth())
+    StrokeMovie(Shapes.of(g.sign)!!, Modifier.widthIn(max = (LocalRoom.current.height - 430.dp).coerceIn(140.dp, 230.dp)).fillMaxWidth())
     Label(g.ru, 28.sp, bold = true, align = TextAlign.Center)
     Hint(g.hint)
     WordRows(m, g, g.examples)
-    Next(m, c, false, Texts.tryIt)
+    Next(m, c, false, Texts.traceIt)
 }
 
 @Composable
 private fun TraceGlyph(m: GameModel, c: GlyphCard.Trace) {
-    Label(Texts.trace(c.glyph.short), 20.sp, bold = true, align = TextAlign.Center)
-    Writer(c.glyph.sign, guide = true) { end -> if (end != null) { LaunchedEffect(Unit) { delay(1200); m.nextGlyph(c) }; Next(m, c, true) } }
+    Writer(c.glyph.sign, guide = true, around = 230.dp, head = { Label(Texts.trace(c.glyph.short), 20.sp, bold = true, align = TextAlign.Center) }) { end -> if (end != null) { LaunchedEffect(Unit) { delay(1200); m.next(c) }; Next(m, c, true) } }
 }
 
 /** The word with the sign's place told by sound: でん車. */
 @Composable
 private fun WriteGlyph(m: GameModel, c: GlyphCard.Write) {
     LaunchedEffect(Unit) { m.voice.say(c.word.kana) }
-    Label(Texts.write, 15.sp, bold = true, color = Violet)
-    Label(c.glyph.short, 30.sp, bold = true, align = TextAlign.Center)
-    Row(verticalAlignment = Alignment.Bottom) { for ((text, ruby) in c.word.ja.parts) if (c.glyph.sign in text) Label(ruby!!, 24.sp, bold = true, color = Violet) else Label(text, 24.sp) }
-    Label(c.word.ru, 15.sp, color = InkSoft, align = TextAlign.Center)
-    Writer(c.glyph.sign, guide = false, { m.answerGlyph(it.right) }) { end ->
-        if (end != null) {
-            if (end == End.FINE) LaunchedEffect(Unit) { delay(1500); m.nextGlyph(c) }
-            Next(m, c, end.right)
-        }
-    }
+    var gain by remember { mutableIntStateOf(0) }
+    Writer(c.glyph.sign, guide = false, { gain = m.answer(it.done, it.slips) }, 375.dp, {
+        Label(Texts.write, 15.sp, bold = true, color = Violet)
+        Label(c.glyph.short, 30.sp, bold = true, align = TextAlign.Center)
+        Row(verticalAlignment = Alignment.Bottom) { for ((text, ruby) in c.word.ja.parts) if (c.glyph.sign in text) Label(ruby!!, 24.sp, bold = true, color = Violet) else Label(text, 24.sp) }
+        Label(c.word.ru, 15.sp, color = InkSoft, align = TextAlign.Center)
+    }) { end -> if (end != null) Wrote(m, c, end, gain) { Next(m, c, end.done, it) } }
 }
 
 @Composable
@@ -206,7 +188,7 @@ private fun <T> Question(m: GameModel, c: GlyphCard, options: List<T>, right: T,
     var picked by remember { mutableStateOf<Int?>(null) }
     if (say != null) LaunchedEffect(Unit) { m.voice.say(say) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Face(Person.GIRL, happy = picked != null && options[picked!!] == right, size = 76.dp, back = Color(0xFFE6DAF3))
+        if (LocalRoom.current.height > FACES) Face(Person.GIRL, happy = picked != null && options[picked!!] == right, size = 76.dp, back = Color(0xFFE6DAF3))
         Label(ask, 15.sp, bold = true, color = Violet)
         big()
         options.indices.chunked(2).forEach { pair ->
@@ -216,7 +198,7 @@ private fun <T> Question(m: GameModel, c: GlyphCard, options: List<T>, right: T,
                     val bad = picked == n && !good
                     Column(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(if (good) LeafSoft else if (bad) RedSoft else Paper).border(2.dp, if (good) Leaf else if (bad) Red else Edge, RoundedCornerShape(20.dp))
-                            .clickable(enabled = picked == null, role = Role.Button) { if (picked == null) { picked = n; m.answerGlyph(options[n] == right); then() } }.padding(8.dp, 11.dp),
+                            .clickable(enabled = picked == null, role = Role.Button) { if (picked == null) { picked = n; m.answer(options[n] == right); then() } }.padding(8.dp, 11.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) { option(options[n]) }
                 }
@@ -224,28 +206,12 @@ private fun <T> Question(m: GameModel, c: GlyphCard, options: List<T>, right: T,
         }
         picked?.let { p ->
             val ok = options[p] == right
-            if (ok) LaunchedEffect(Unit) { delay(if (c is GlyphCard.Read) 1700 else 1000); m.nextGlyph(c) }
+            if (ok) LaunchedEffect(Unit) { delay(if (c is GlyphCard.Read) 1700 else 1000); m.next(c) }
             after(options[p])
             Next(m, c, ok)
         }
     }
 }
 
-@Composable
-private fun ColumnScope.KanjiSummary(m: GameModel) = Column(Modifier.weight(1f).widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-    Face(Person.GRANNY, happy = true, size = 110.dp, back = Color(0xFFE6DAF3))
-    Label(Texts.roundOver, 24.sp, bold = true)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(Art.kotoIcon, 34.dp); Label("+${Texts.koto(m.earned)}", 22.sp, bold = true, color = Pink) }
-    val new = m.newGlyphs
-    if (new.isNotEmpty()) {
-        Label(Texts.nowYouKnow, 16.sp, color = InkSoft)
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { for (g in new) Column(horizontalAlignment = Alignment.CenterHorizontally) { Label(g.text, 44.sp); Label(g.short, 14.sp, bold = true, color = VioletDark) } }
-        // words that have just become readable, the longest first: those are the surprise
-        val words = remember { new.flatMap { g -> Glyphs.readable(g) { it in m.save.kanji } }.distinct().filter { !it.bare }.sortedByDescending { it.signs.size }.take(4) }
-        if (words.isNotEmpty()) { Label(Texts.canRead, 16.sp, color = InkSoft); for (w in words) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Ruby(w.ja, 26.sp); Label("${w.ja.kiriji}, ${w.ru}", 15.sp) } }
-    }
-    NextButtons(m)
-}
-
-/** Its reading isn't written over it any more: it was remembered twice. */
-fun firm(text: String, m: GameModel) = text.all { (m.save.kanji["$it"]?.level ?: 0) >= Balance.KANJI_FIRM }
+/** Its reading isn't written over it any more: it is learnt. */
+fun firm(text: String, m: GameModel) = text.all { (m.save.kanji["$it"]?.level ?: 0) >= Balance.LEARNT }

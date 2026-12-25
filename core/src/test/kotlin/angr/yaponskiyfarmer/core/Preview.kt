@@ -1,5 +1,6 @@
 package angr.yaponskiyfarmer.core
 
+import angr.yaponskiyfarmer.core.game.Ask
 import angr.yaponskiyfarmer.core.art.*
 import angr.yaponskiyfarmer.core.school.*
 import angr.yaponskiyfarmer.core.game.*
@@ -70,11 +71,11 @@ object Preview {
         ImageIO.write(img, "png", f)
     }
 
-    fun farm(save: Save, now: Long, w: Int, h: Int, top: Float, bottom: Float, f: File, seconds: Float = 1.3f, trip: Float? = null, open: Float = 0f) = image(w, h, f) {
-        val fit = Fit.of(w.toFloat(), h.toFloat(), top, bottom)
+    fun farm(save: Save, now: Long, w: Int, h: Int, top: Float, bottom: Float, f: File, seconds: Float = 1.3f, trip: Float? = null, open: Float = 0f, start: Boolean = false, trouble: Trouble? = null) = image(w, h, f) {
+        val fit = if (start) Fit.start(save, w.toFloat(), h.toFloat(), top, bottom) else Fit.of(w.toFloat(), h.toFloat(), top, bottom)
         color = Color(Village.GRASS); fillRect(0, 0, w, h)
         val view = View(-fit.x / fit.scale, -fit.y / fit.scale, (w - fit.x) / fit.scale, (h - fit.y) / fit.scale)
-        val all = FarmScene.build(save, now, seconds, view, trip, news = open == 0f, open)
+        val all = FarmScene.build(save, now, seconds, view, trip, news = open == 0f, open, trouble)
         println("${f.name}: ${all.size} картинок, ${all.sumOf { it.sprite.ops.size }} контуров")
         for (p in all) at(fit.x + p.x * fit.scale, fit.y + p.y * fit.scale, fit.scale * p.scale, p.lean) { composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, p.alpha.coerceIn(0f, 1f)); draw(p.sprite); composite = AlphaComposite.SrcOver }
     }
@@ -82,15 +83,20 @@ object Preview {
     @JvmStatic fun main(a: Array<String>) {
         val dir = File(a[0]).apply { mkdirs() }
         val now = 10_000_000L
-        farm(Save(), now, 1080, 2340, 300f, 520f, File(dir, "start.png"))
+        farm(Farm.grow(Save(), now - 60_000), now, 1080, 2340, 259f, 951f, File(dir, "start.png"), start = true)   // as the app begins, with grandma's card below
+        farm(Farm.grow(Save(), now - 170_000), now, 1080, 1920, 240f, 910f, File(dir, "start_short.png"), start = true)
         var k = 0
         val busy = Save(plots = List(36) { i ->
             val u = i % 6; val v = i / 6
-            val c = if (v < 3) Crop.RICE else if (v == 3) Crop.DAIKON else Crop.STRAWBERRY
+            val c = Crop.entries[(v * 3 + u / 2) % Crop.entries.size]
             if (Field.isHouse(i) || (u + v > 8) || v == 5) Plot(open = u in 1..2) else if (u + v == 8) Plot(open = true) else Plot(true, if (k++ % 9 == 8) null else now - (c.growMs * floatArrayOf(.05f, .25f, .5f, .8f, 1f)[u % 5]).toLong(), c)
         })
-        farm(busy, now, 1080, 2340, 259f, 715f, File(dir, "busy.png"))   // as the app does it at 2.75 pixels in a dp
+        farm(busy, now, 1080, 2340, 259f, 715f, File(dir, "busy.png"), start = true)   // as the app does it at 2.75 pixels in a dp
         farm(busy, now, 2340, 1080, 170f, 190f, File(dir, "wide.png"))
+        // the neighbours' gifts, the fine sort, and each of the troubles
+        val rich = busy.copy(deliveries = 9, missions = 6, stock = mapOf(Crop.DAIKON to 9), hearts = Neighbour.entries.associateWith { 300 }, asks = mapOf(Neighbour.TANAKA to Ask(mapOf(Crop.DAIKON to 9), 9, 9), Neighbour.KENTA to Ask(mapOf(Crop.TEA to 12), 9, 9), Neighbour.NATSU to Ask(mapOf(Crop.STRAWBERRY to 12), 9, 9)), orders = listOf(Order(Customer.INN, mapOf(Crop.DAIKON to 9), 40)), plots = busy.plots.mapIndexed { i, p -> if (p.bed != null && i % 3 == 0) p.copy(bed = Balance.FINE_CROPS.toList()[i / 3 % 3], fine = true) else p })
+        for (t in TroubleKind.entries) farm(rich, now, 1080, 1500, 200f, 120f, File(dir, "trouble_${t.name.lowercase()}.png"), start = true, trouble = Troubles.start(rich, t, now - 6_000, kotlin.random.Random(3)).let { x -> if (t == TroubleKind.CROWS) x.copy(marks = x.marks.mapIndexed { i, m -> if (i == 0) m.copy(caughtAt = now - 300) else m }) else x })
+        farm(rich, now, 1500, 1500, 200f, 120f, File(dir, "village.png"))
         // the house: closed, on the way, open; at the very beginning and in the middle of the game
         for ((i, x) in listOf(Save() to 1f, busy to 0f, busy to .5f, busy to 1f).withIndex()) farm(x.first, now, 1500, 1500, 330f, 330f, File(dir, "home$i.png"), open = x.second)
         image(1100, 1000, File(dir, "rooms.png")) { color = Color(Village.GRASS); fillRect(0, 0, 1100, 1000); at(550f, 330f, 6f) { draw(Home.rooms) } }
@@ -126,12 +132,16 @@ object Preview {
             for (p in IntroScene.build(page, 1.3f)) at(540f + p.x * 3, 560f + p.y * 3, 3 * p.scale, p.lean) { draw(p.sprite) }
             at(540f, 60f, 4f) { draw(Art.arrow) }; at(660f, 60f, 4f) { draw(Art.schoolIcon) }
         }
-        image(1200, 620, File(dir, "people.png")) {
-            color = Color(0xFFF1F4); fillRect(0, 0, 1200, 620)
-            Person.entries.forEachIndexed { i, p -> at(130f + i * 180, 140f, 1.3f) { draw(People.portrait(p, false)) }; at(130f + i * 180, 430f, 1.3f) { draw(People.portrait(p, true)) } }
-            listOf(Art.boardIcon, Art.daikonIcon, Art.berryIcon, Art.rainIcon, Art.soundIcon).forEachIndexed { i, s -> color = Color(0x7FB8E0); fillOval(690 + i * 100, 60, 90, 90); at(735f + i * 100, 105f, 3f) { draw(s) } }
-            Crop.entries.forEachIndexed { r, c -> Art.plants.getValue(c).forEachIndexed { i, s -> at(735f + i * 100, 230f + r * 70, 1.2f) { draw(Art.bed.getValue(c)); draw(s) } } }
-            Person.entries.forEachIndexed { i, p -> at(760f + i * 130, 560f, 3f) { draw(People.figure(p)) } }
+        image(1200, 1420, File(dir, "crops.png")) {
+            color = Color(0xB9DD8C); fillRect(0, 0, 1200, 1420)
+            Balance.FINE_CROPS.forEachIndexed { r, c -> at(60f, 1045f + r * 135, 3.4f) { draw(Art.icon(c)) }; Art.finePlants.getValue(c).forEachIndexed { i, s -> at(220f + i * 200, 1045f + r * 135, 2.6f) { draw(Art.fineBed.getValue(c)); draw(s); at(-14f, -16f, .8f) { draw(Art.star) }; at(12f, -24f, .5f) { draw(Art.star) } } } }
+            Crop.entries.forEachIndexed { r, c -> at(60f, 100f + r * 135, 3.4f) { draw(Art.icon(c)) }; Art.plants.getValue(c).forEachIndexed { i, s -> at(220f + i * 200, 100f + r * 135, 2.6f) { draw(Art.bed.getValue(c)); draw(s) } } }
+        }
+        image(1600, 1000, File(dir, "people.png")) {
+            color = Color(0xFFF1F4); fillRect(0, 0, 1600, 1000)
+            Person.entries.forEachIndexed { i, p -> at(130f + i * 220, 170f, 1.6f) { draw(People.portrait(p, false)) }; at(130f + i * 220, 510f, 1.6f) { draw(People.portrait(p, true)) } }
+            (listOf(Art.scarecrow, Art.postbox, Art.banner, Art.tanuki, Art.crow, Art.crowUp, Art.bicycle, Art.shrine) + Art.washing).forEachIndexed { i, s -> at(70f + i * 122, 860f, 2.4f) { draw(s) } }
+            listOf(Art.heartIcon, Art.heartEmpty, Art.star).forEachIndexed { i, s -> at(70f + i * 60, 950f, 2f) { draw(s) } }
         }
     }
 }

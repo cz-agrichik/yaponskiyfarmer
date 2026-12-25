@@ -5,27 +5,11 @@ package angr.yaponskiyfarmer.core.learn
  * The words are stored in kana only; what the player sees is made here, so a wrong spelling can't slip into a word.
  */
 object Kiriji {
-    private val single: Map<Char, String> = buildMap {
-        fun row(kana: String, vararg cyr: String) = kana.forEachIndexed { i, c -> put(c, cyr[i]) }
-        row("あいうえお", "а", "и", "у", "э", "о")
-        row("かきくけこ", "ка", "ки", "ку", "кэ", "ко")
-        row("がぎぐげご", "га", "ги", "гу", "гэ", "го")
-        row("さしすせそ", "са", "си", "су", "сэ", "со")
-        row("ざじずぜぞ", "дза", "дзи", "дзу", "дзэ", "дзо")
-        row("たちつてと", "та", "ти", "цу", "тэ", "то")
-        row("だぢづでど", "да", "дзи", "дзу", "дэ", "до")
-        row("なにぬねの", "на", "ни", "ну", "нэ", "но")
-        row("はひふへほ", "ха", "хи", "фу", "хэ", "хо")
-        row("ばびぶべぼ", "ба", "би", "бу", "бэ", "бо")
-        row("ぱぴぷぺぽ", "па", "пи", "пу", "пэ", "по")
-        row("まみむめも", "ма", "ми", "му", "мэ", "мо")
-        row("やゆよ", "я", "ю", "ё")
-        row("らりるれろ", "ра", "ри", "ру", "рэ", "ро")
-        row("わを", "ва", "о")
-    }
-    private val small = mapOf('ゃ' to "я", 'ゅ' to "ю", 'ょ' to "ё")
+    /** How each sign reads: kana/table.txt. ん has no reading of its own: it depends on what comes next. */
+    private val single: Map<Char, String> = Kana.sounds - 'ん'
+    private val small = Kana.smallSounds
     /** Sounds only borrowed words have: フォ, ティ… */
-    private val foreign = mapOf("ふぁ" to "фа", "ふぃ" to "фи", "ふぇ" to "фэ", "ふぉ" to "фо", "てぃ" to "ти", "でぃ" to "ди", "うぃ" to "ви", "うぇ" to "вэ", "うぉ" to "во", "しぇ" to "сэ", "ちぇ" to "тэ", "じぇ" to "дзэ")
+    private val foreign = Kana.foreign
 
     /** The word's kana may carry two marks: «|» — a seam between the word's parts (びょう|いん → бё:ин), «*» — は read as «ва». */
     fun plain(marked: String) = marked.filter { it != '|' && it != '*' }
@@ -34,7 +18,7 @@ object Kiriji {
 
     /** The pieces for «собери слово»: がっこう → [гак, ко:], せんせい → [сэн, сэй]. */
     fun syllables(kana: String): List<String> {
-        val s = kana.map { if (it in 'ァ'..'ヶ') it - 0x60 else it }
+        val s = Kana.hira(kana)
         val length = plain(kana).length
         val out = ArrayList<String>()
         fun append(tail: String) { if (out.isEmpty()) out += tail else out[out.size - 1] += tail }
@@ -49,7 +33,7 @@ object Kiriji {
             return base.dropLast(1) + y to 2
         }
         var i = 0
-        while (i < s.size) {
+        while (i < s.length) {
             val c = s[i]
             val seam = i > 0 && s[i - 1] == '|'
             // the vowel the word has come to; 0 — none, or a seam: nothing gets longer over it
@@ -66,7 +50,7 @@ object Kiriji {
                 }
                 c == 'い' && v in "аоуэяюё" -> { append("й"); i++ }
                 // いい and いいえ — two sounds; an adjective's end — as after other vowels (おおきい → о:кий); inside a word — a long one (ちいさい → ти:сай)
-                c == 'い' && v == 'и' && !long -> { if (out.size == 1 && out[0] == "и") out += "и" else append(if (i == s.size - 1 && length > 2) "й" else ":"); i++ }
+                c == 'い' && v == 'и' && !long -> { if (out.size == 1 && out[0] == "и") out += "и" else append(if (i == s.length - 1 && length > 2) "й" else ":"); i++ }
                 c == 'う' && v in "оёую" && !long -> { append(":"); i++ }
                 (c == 'お' && v == 'о' || c == 'あ' && v in "ая" || c == 'え' && v == 'э') && !long -> { append(":"); i++ }
                 else -> {

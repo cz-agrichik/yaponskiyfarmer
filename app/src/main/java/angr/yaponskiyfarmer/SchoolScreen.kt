@@ -117,7 +117,7 @@ private fun StopRow(m: GameModel, x: Stop, here: Boolean, last: Boolean) {
     val s = m.save
     val done = Level.done(x, s)
     val lesson = (x as? Stop.Talk)?.lesson
-    val open = if (lesson != null) done || lesson.open(s) else done || when (x) { is Stop.Signs -> Course.open(x.signs[0], s); is Stop.Kanji -> Glyphs.open(x.list[0], s); else -> false }
+    val open = if (lesson != null) done || lesson.open(s) else done || when (x) { is Stop.Signs -> Gates.shut(x.signs[0], s) == null; is Stop.Kanji -> Glyphs.open(x.list[0], s); else -> false }
     Row(
         Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(18.dp)).background(if (here) Color.White else Color.Transparent)
             .clickable(enabled = open, role = Role.Button) { if (lesson != null) m.openLesson(lesson.id) else if (x is Stop.Signs) m.openAlphabet(x.alphabet) else m.openKanji() }.padding(horizontal = 6.dp),
@@ -132,7 +132,7 @@ private fun StopRow(m: GameModel, x: Stop, here: Boolean, last: Boolean) {
                 Label(lesson.title, 16.sp, bold = true)
                 Label(if (open) lesson.about else Texts.needs(lesson, s), 13.sp, color = InkSoft)
             } else if (x is Stop.Signs) {
-                Label(Texts.signs(x.alphabet, x.kind), 16.sp, bold = true, color = color(if (x.alphabet == Alphabet.HIRAGANA) Strand.HIRAGANA else Strand.KATAKANA))
+                Label(Texts.signs(x), 16.sp, bold = true, color = color(if (x.alphabet == Alphabet.HIRAGANA) Strand.HIRAGANA else Strand.KATAKANA))
                 Label(Texts.known(x.signs.count { it.text in s.signs }, x.signs.size), 13.sp, color = InkSoft)
             } else if (x is Stop.Kanji) {
                 Label(Texts.glyphs(x.list), 16.sp, bold = true, color = Violet)

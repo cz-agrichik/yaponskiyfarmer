@@ -1,5 +1,6 @@
 package angr.yaponskiyfarmer.core.school
 
+import angr.yaponskiyfarmer.core.Data
 import angr.yaponskiyfarmer.core.game.Save
 import angr.yaponskiyfarmer.core.learn.Alphabet
 import angr.yaponskiyfarmer.core.learn.Kana
@@ -22,8 +23,8 @@ class BoardCell(val words: List<BoardWord>, val note: String?) {
 /** What is written on the blackboard, row by row. */
 class Board(val rows: List<List<BoardCell>>)
 
-/** One line of the teacher. [board] — the blackboard is wiped and written anew; null — it stays. */
-class Say(val text: String, val mood: Mood, val board: Board?)
+/** One line of the teacher. [board] — the blackboard is wiped and written anew; null — it stays. [aloud] — the same with the marks for the voice (Speech). */
+class Say(val text: String, val mood: Mood, val board: Board?, val aloud: String = text)
 
 /**
  * What the player may say. In a test ([Choice.test]) [right] tells the right answer from the wrong ones; in a talk [aside] is a question
@@ -31,27 +32,27 @@ class Say(val text: String, val mood: Mood, val board: Board?)
  */
 class Option(val text: String, val ja: BoardCell?, val right: Boolean, val aside: Boolean, val says: List<Say>, val to: String?)
 class Choice(val test: Boolean, val options: List<Option>)
-/** A few lines of the teacher and, perhaps, a choice after them. Without a choice — on to [to] or to the next scene. */
-class Scene(val label: String?, val says: List<Say>, val choice: Choice?, val to: String?)
+/** «What is your name?»: what the player says and where it leads — if the name is given and if it isn't. */
+class Ask(val told: Pair<String, String>, val secret: Pair<String, String>)
+/** A few lines of the teacher and, perhaps, a choice or the question about the name after them. Without them — on to [to] or to the next scene. */
+class Scene(val label: String?, val says: List<Say>, val choice: Choice?, val to: String?, val ask: Ask? = null)
 
 /** What has to be known before a lesson. */
 sealed interface Need {
     fun met(s: Save): Boolean
-    /** When the course gets there, counted in new things: first 46 signs, then a sign and a word in turn. */
-    val time: Int get() = 0
     /** What the player has switched off at school asks for nothing. */
     class Lesson(val id: String) : Need { override fun met(s: Save) = id in s.lessons || !s.learns(Lessons.byId.getValue(id).strand) }
     /** So many hiragana signs. */
-    class Signs(val n: Int) : Need { override fun met(s: Save) = have(s) >= n || !s.learns(Strand.HIRAGANA); fun have(s: Save) = Kana.of(Alphabet.HIRAGANA).count { it.text in s.signs }; override val time get() = if (n <= 46) n else 46 + 2 * (n - 46) }
-    class Words(val n: Int) : Need { override fun met(s: Save) = s.words.size >= n || !s.learns(Strand.WORDS); override val time get() = 46 + 2 * n }
-    /** So many kanji: they begin after the hiragana and go along with the words. */
-    class Kanji(val n: Int) : Need { override fun met(s: Save) = s.kanji.size >= n || !s.learns(Strand.KANJI); override val time get() = 162 + 5 * n }
+    class Signs(val n: Int) : Need { override fun met(s: Save) = have(s) >= n || !s.learns(Strand.HIRAGANA); fun have(s: Save) = Kana.of(Alphabet.HIRAGANA).count { it.text in s.signs } }
+    class Words(val n: Int) : Need { override fun met(s: Save) = s.words.size >= n || !s.learns(Strand.WORDS) }
+    /** So many kanji. */
+    class Kanji(val n: Int) : Need { override fun met(s: Save) = s.kanji.size >= n || !s.learns(Strand.KANJI) }
 }
 
-/** A lesson: a short talk with a teacher about one idea. [words] come first in the cards afterwards, [help] — where to read more. */
+/** A lesson: a short talk with a teacher about one thing that practice alone won't explain. [words] come first in the cards afterwards, [help] — where to read more; [opens] — what doesn't come before it, except [free] (see Gates). */
 class Lesson(
     val id: String, val group: String, val title: String, val teacher: Teacher, val about: String,
-    val needs: List<Need>, val words: List<String>, val help: List<String>, val scenes: List<Scene>,
+    val needs: List<Need>, val words: List<String>, val help: List<String>, val scenes: List<Scene>, val opens: List<String> = emptyList(), val free: List<String> = emptyList(),
 ) {
     fun open(s: Save) = needs.all { it.met(s) }
     /** The subject it belongs to. */
@@ -59,37 +60,42 @@ class Lesson(
     val tests: Int get() = scenes.count { it.choice?.test == true }
 }
 
-/** All the lessons in the order they are given: by what they need, not by the file. A new one: a block in resources/lessons — the notation is described there. */
+/** All the lessons in the order of the study plan, resources/plan/lessons.txt; the talks themselves are in resources/lessons. How to write both is said there. */
 object Lessons {
-    /** A file — a section of the school. */
-    private val files = listOf("writing", "kanji", "grammar", "culture")
     const val GRAMMAR = "Грамматика"
-    val all: List<Lesson> by lazy {
-        val read = files.flatMap { parse(Lessons::class.java.getResourceAsStream("/lessons/$it.txt")!!.use { f -> f.readBytes().toString(Charsets.UTF_8) }) }
-        val times = HashMap<String, Int>()
-        fun time(l: Lesson): Int = times.getOrPut(l.id) { l.needs.maxOfOrNull { n -> if (n is Need.Lesson) time(read.firstOrNull { it.id == n.id } ?: error("${l.id}: нет урока ${n.id}")) else n.time } ?: 0 }
-        read.sortedBy { time(it) }
-    }
+    private const val MEETING = "Знакомство"
+    private val plan: List<Lesson> by lazy { parse(Data.text("plan/lessons.txt"), listOf("hello", "writing", "kanji", "grammar", "culture").joinToString("\n") { Data.text("lessons/$it.txt") }) }
+    val all: List<Lesson> by lazy { plan.filter { it.group != MEETING } }
     val byId: Map<String, Lesson> by lazy { all.associateBy { it.id } }
+    /** Not a lesson but the first meeting with the teacher: nothing is taught there, so it isn't on the list. Goes before everything ([Save.met]). */
+    val hello: Lesson by lazy { plan.single { it.group == MEETING } }
 
     /** The lesson to go to now: the first one not taken yet whose needs are met; [k] — only of this subject. */
     fun next(s: Save, k: Strand? = null): Lesson? = all.firstOrNull { it.id !in s.lessons && (if (k == null) s.learns(it.strand) else it.strand == k) && it.open(s) }
 
     // ---------------------------------------------------------------- the notation
 
-    fun parse(src: String): List<Lesson> {
-        val out = ArrayList<Lesson>()
-        var group = ""
-        for (block in src.split(Regex("\\n(?=#)"))) {
-            val lines = block.lines().map { it.trimEnd() }.filter { it.isNotBlank() && !it.trimStart().startsWith("//") }
-            if (lines.isEmpty()) continue
-            if (!lines[0].startsWith("## ")) { require(lines[0].startsWith("# ")) { "Урок без заголовка: ${lines[0]}" }; group = lines[0].drop(2).trim(); continue }
+    /** [plan] — what the lessons are and what hangs on them, [talks] — what is said in them. */
+    fun parse(plan: String, talks: String): List<Lesson> {
+        val scenes = blocks(talks) { it.startsWith("//") }.associate { it[0].drop(3).trim() to it.drop(1) }
+        val out = blocks(plan) { it.startsWith("#") && !it.startsWith("## ") }.map { lines ->
             val h = lines[0].drop(3).split(';', limit = 4).map { it.trim() }
             require(h.size == 4) { "В заголовке урока нужны четыре поля: ${lines[0]}" }
-            fun field(name: String) = lines.firstOrNull { it.startsWith("= $name:") }?.substringAfter(':')?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() } ?: emptyList()
+            val fields = lines.drop(1).associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+            (fields.keys - FIELDS).firstOrNull()?.let { error("Урок ${h[0]}: непонятная строка «$it»") }
+            fun list(name: String) = fields[name].orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }
             val teacher = Teacher.entries.firstOrNull { it.key == h[2] } ?: error("Нет такого учителя: ${h[2]}")
-            out += Lesson(h[0], group, h[1], teacher, h[3], field("нужно").map(::need), field("слова"), field("статьи"), Script(h[0], lines.drop(1).filter { !it.startsWith("= ") }).scenes())
+            val talk = scenes[h[0]] ?: error("Урок ${h[0]} есть в плане, а разговора в lessons нет")
+            Lesson(h[0], fields["раздел"] ?: error("Урок ${h[0]}: без раздела"), h[1], teacher, h[3], list("ждёт").map(::need), list("слова"), list("статьи"), Script(h[0], talk).scenes(), list("открывает"), list("без урока"))
         }
+        (scenes.keys - out.map { it.id }.toSet()).firstOrNull()?.let { error("Разговор $it есть в lessons, а в плане его нет") }
+        return out
+    }
+    private val FIELDS = setOf("раздел", "ждёт", "открывает", "без урока", "слова", "статьи")
+    /** The pieces that begin with «## », without the remarks. */
+    private fun blocks(src: String, remark: (String) -> Boolean): List<List<String>> {
+        val out = ArrayList<ArrayList<String>>()
+        for (l in src.lines().map { it.trimEnd() }) if (l.isNotEmpty() && !remark(l.trimStart())) { if (l.startsWith("## ")) out += arrayListOf(l) else (out.lastOrNull() ?: error("Строка раньше первого урока: $l")) += l }
         return out
     }
 
@@ -133,25 +139,26 @@ object Lessons {
                 i++
             }
         }
-        private fun say(text: String, mood: Mood) = Say(text.trim(), mood, board?.let { Board(it) }).also { board = null }
+        private fun say(text: String, mood: Mood) = Say(Speech.seen(text.trim()), mood, board?.let { Board(it) }, text.trim()).also { board = null }
 
         fun scenes(): List<Scene> {
             while (i < lines.size) {
                 var label: String? = null
                 if (lines[i].startsWith("@ ")) { label = lines[i].drop(2).trim(); i++ }
                 val says = ArrayList(says(false))
-                var choice: Choice? = null; var to: String? = null
+                var choice: Choice? = null; var to: String? = null; var ask: Ask? = null
                 val l = lines.getOrNull(i)
                 when {
                     l == null || l.startsWith("@ ") -> {}
                     l.startsWith("-> ") -> { to = l.drop(3).trim(); i++ }
+                    l.startsWith("* ") -> { val (a, b) = l.drop(2).split(" | ").map { x -> x.substringBefore(" -> ").trim() to x.substringAfter(" -> ").trim() }; ask = Ask(a, b); i++ }
                     l.startsWith("? ") -> { says += say(l.drop(2), Mood.CALM); i++; choice = Choice(true, options('+', '-')) }
                     l.startsWith(">") -> choice = Choice(false, options('>', '>'))
                     else -> fail("непонятная строка")
                 }
                 if (board != null) fail("доска без реплики")
                 if (says.isEmpty()) fail("сцена без реплик")
-                out += Scene(label, says, choice, to)
+                out += Scene(label, says, choice, to, ask)
             }
             return out
         }

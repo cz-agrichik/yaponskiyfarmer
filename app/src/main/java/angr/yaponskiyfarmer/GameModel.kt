@@ -11,7 +11,6 @@ import angr.yaponskiyfarmer.core.art.FarmScene
 import angr.yaponskiyfarmer.core.art.Village
 import angr.yaponskiyfarmer.core.game.*
 import angr.yaponskiyfarmer.core.help.Act
-import angr.yaponskiyfarmer.core.help.ru
 import angr.yaponskiyfarmer.core.learn.*
 import angr.yaponskiyfarmer.core.read.Script
 import angr.yaponskiyfarmer.core.school.Lessons
@@ -29,13 +28,12 @@ sealed interface Place {
     data object Grammar : Place
     data object Ideas : Place
     data object Settings : Place
+    /** A round of cards. */
     data object Learn : Place
     data object Words : Place
     data object Alphabet : Place
-    data object KanaRound : Place
     data class SignPage(val text: String) : Place
     data object Kanji : Place
-    data object KanjiRound : Place
     data class GlyphPage(val text: String) : Place
     data object Library : Place
     data class Book(val id: String) : Place
@@ -48,21 +46,29 @@ class Floater(val text: String, val u: Float, val v: Float, val born: Long)
 
 /** The card that lies over the farm. */
 sealed interface Sheet {
-    /** What to do with this square: buy it, build on it, look at what grows. */
+    /** What to do with this square: buy it or look at what grows. */
     data class Square(val i: Int) : Sheet
-    data object Orders : Sheet
+    /** The bag: which of the seeds bought to take in the hand. */
+    data object Seeds : Sheet
+    /** Where the seeds are bought. */
+    data object Shop : Sheet
+    /** What is asked for: for money, by the truck, or by [friends]. */
+    data class Orders(val friends: Boolean) : Sheet
+    /** One neighbour: what they want, how close they are. */
+    data class Friend(val who: Neighbour) : Sheet
+    /** A word with somebody. */
+    data class Chat(val who: Neighbour) : Sheet
+    /** A new level of friendship. */
+    data class Level(val who: Neighbour, val level: Int) : Sheet
     data object Mission : Sheet
     data object Test : Sheet
 }
-
-/** What a finger does to the squares it goes over. */
-enum class Verb { SOW, HARVEST }
 
 /** The game on the screen: the save, the open place, the round of cards. The rules are in core. */
 class GameModel(private val file: File, val voice: Voice) {
     private val disk = Executors.newSingleThreadExecutor()
 
-    var save by mutableStateOf(Orders.fill(load())); private set
+    var save by mutableStateOf(Orders.fill(load().let { if (it.tutorial == Tutorial.NEW) it else Farm.grow(it, System.currentTimeMillis()) })); private set
     init { disk.execute { Village.tall.size; Shapes.all.size; Words.all.size; Lessons.all.size } }   // read ahead, so that the first lesson opens at once
     private val stack = mutableStateListOf<Place>(Place.Farm)
     val place: Place get() = stack.last()
@@ -72,19 +78,23 @@ class GameModel(private val file: File, val voice: Voice) {
     val floaters = mutableStateListOf<Floater>()
     /** The roof is off: one looks into the house. */
     var inside by mutableStateOf(false)
+    /** From where the farm is seen; null — from the beginning (FarmScreen). */
+    var camera: Camera? = null
 
-    val canGoBack: Boolean get() = stack.size > 1 || sheet != null
+    val canGoBack: Boolean get() = stack.size > 1 || sheet != null || hand != null
     fun back() {
         when {
             sheet != null -> sheet = null
+            hand != null && stack.size == 1 -> hand = null
             stack.size > 1 -> { leave(stack.removeAt(stack.size - 1)) }
         }
     }
-    private fun leave(p: Place) { when (p) { Place.Learn -> round = null; Place.KanaRound -> kana = null; Place.KanjiRound -> glyphs = null; else -> {} } }
+    private fun leave(p: Place) { if (p == Place.Learn) round = null }
     fun home() { while (stack.size > 1) leave(stack.removeAt(stack.size - 1)); sheet = null }
-    private fun go(p: Place) { if (place != p) stack += p }
+    private fun go(p: Place) { trouble = null; hand = null; if (place != p) stack += p }
 
-    fun openSchool() = go(Place.School)
+    /** At the first time — to meet the teacher; the school with all its plans comes later. */
+    fun openSchool() = if (save.met) go(Place.School) else openLesson(Lessons.hello.id)
     fun openSettings() = go(Place.Settings)
     fun openWords() = go(Place.Words)
     fun openAlphabet(a: Alphabet = Kana.current(save)) { alphabet = a; go(Place.Alphabet) }
@@ -117,7 +127,7 @@ class GameModel(private val file: File, val voice: Voice) {
     }
     fun act(a: Act) = when (a) {
         Act.TUTORIAL -> { home(); put(Tutorial.start(save, now())) }
-        Act.LEARN -> startRound()
+        Act.LEARN -> study(task())
         Act.SCHOOL -> openSchool()
         Act.SETTINGS -> openSettings()
         Act.LIBRARY -> openLibrary()
@@ -130,31 +140,72 @@ class GameModel(private val file: File, val voice: Voice) {
 
     private fun now() = System.currentTimeMillis()
 
-    fun verbAt(i: Int): Verb? = when (Farm.look(save, i, now())) { Look.EMPTY -> Verb.SOW; Look.RIPE -> Verb.HARVEST; else -> null }
-
-    fun work(i: Int, verb: Verb) {
-        val s = (if (verb == Verb.SOW) Farm.sow(save, i, now()) else Farm.harvest(save, i, now())) ?: return
-        if (verb == Verb.HARVEST) float("+${save.plots[i].bed!!.harvest}", i)
+    fun ripe(i: Int): Boolean = Farm.look(save, i, now()) == Look.RIPE
+    fun harvest(i: Int) {
+        val s = Farm.harvest(save, i, now()) ?: return
+        float("+${save.plots[i].seed!!.harvest}", i)
         put(s)
     }
+    fun bare(i: Int): Boolean = Farm.look(save, i, now()) == Look.BARE
+    /** The seeds taken out of the bag: while they are in the hand, a finger sows them. It isn't saved: whoever goes away puts them back. */
+    var hand by mutableStateOf<Seed?>(null); private set
+    /** Buying, taking and sowing are three different things: none of them does the next one. */
+    fun buySeeds(x: Seed, n: Int) = Farm.buySeeds(save, x, n)?.let { put(it) }
+    fun handful() = Farm.handful(save)?.let { put(it) }
+    fun take(x: Seed) { if (save.seeds(x) > 0) { hand = x; sheet = null; inside = false } }
+    fun putAway() { hand = null }
+    /** One seed into the ground. Nothing in the hand — opens the bag. */
+    fun sow(i: Int) {
+        if (!bare(i)) return
+        val x = hand
+        if (x == null) { if (sheet == null) sheet = Sheet.Seeds; return }
+        put(Farm.sow(save, i, x, now()) ?: return)
+        if (save.seeds(x) == 0) hand = null
+    }
+    fun clear(i: Int) { sheet = null; Farm.clear(save, i)?.let { put(it) } }
 
     /** A tap on a square with nothing to do on it at once. */
-    fun look(i: Int) { if (Farm.look(save, i, now()) in setOf(Look.CLOSED, Look.BARE, Look.GROWING)) sheet = Sheet.Square(i) }
+    fun look(i: Int) { if (Farm.look(save, i, now()) in setOf(Look.CLOSED, Look.GROWING)) sheet = Sheet.Square(i) }
 
     fun buy(i: Int, withKoto: Boolean) {
         put((if (withKoto) Farm.landWithKoto(save, i) else Farm.landWithCoins(save, i)) ?: return)
         sheet = null
         float(Texts.newLand, i)
     }
-    fun build(i: Int, c: Crop) { Farm.build(save, i, c)?.let { put(it); sheet = null; float(c.ru.bed, i) } }
-    fun sellBed(i: Int) { val c = save.plots[i].bed ?: return; Farm.sellBed(save, i)?.let { put(it); sheet = null; float("+${Balance.bedBack(c)}", i) } }
 
     fun deliver(n: Int) {
         val coins = save.orders.getOrNull(n)?.coins ?: return
         put(Orders.deliver(save, n, now()) ?: return)
+        drive("+$coins")
+    }
+    fun deliver(n: Neighbour) {
+        val s = Neighbours.deliver(save, n, now()) ?: return
+        sheet = null
+        val (u, v) = FarmScene.PLACES.getValue(n); float(Texts.thanks, u - 1f, v - 1f)
+        liked(n, s)
+    }
+    fun refuse(n: Neighbour) = Neighbours.refuse(save, n, now())?.let { put(it) }
+    private fun drive(text: String) {
         sheet = null   // the truck is worth seeing
         if (now() - left > FarmScene.TRIP * 1000) left = now()
-        float("+$coins", Field.SIZE - 1.3f, -1.2f)
+        float(text, Field.SIZE - 1.3f, -1.2f)
+    }
+    /** Keeps what has changed; a new level is worth a word. */
+    private fun liked(n: Neighbour, s: Save) {
+        val was = Neighbours.level(save, n); val now = Neighbours.level(s, n)
+        put(s)
+        if (now > was) sheet = Sheet.Level(n, now)
+    }
+
+    /** What is being told and how many of its lines are on the screen; null — one may choose what to ask. */
+    var told by mutableStateOf<Pair<Chat, Int>?>(null); private set
+    fun chat(t: Neighbour) { told = null; sheet = Sheet.Chat(t) }
+    fun ask(c: Chat) { told = c to 1; if (c.id !in save.heard) put(save.copy(heard = save.heard + c.id)) }
+    /** On from the line [from]; a line of the player brings the answer with it. After the last one — back to the questions. */
+    fun hear(from: Pair<Chat, Int>) {
+        if (told !== from) return
+        val (c, n) = from
+        told = if (n >= c.lines.size) null else c to (if (c.lines[n].mine) n + 2 else n + 1).coerceAtMost(c.lines.size)
     }
     fun refuse(n: Int) = Orders.refuse(save, n, now())?.let { put(it) }
     fun takeMission() { Missions.take(save)?.let { put(it) } }
@@ -167,30 +218,66 @@ class GameModel(private val file: File, val voice: Voice) {
         floaters += Floater(text, u, v, t)
     }
 
+    // ---------------------------------------------------------------- the troubles
+
+    /** What is going on on the farm and has to be tapped. */
+    var trouble by mutableStateOf<Trouble?>(null); private set
+    /** What came of the last one; it is read for a few seconds. */
+    var news by mutableStateOf<String?>(null); private set
+    private var newsAt = 0L
+    /** So much quiet is left, ms: it goes only while the player looks at the farm. The first time they don't wait long. */
+    private var quiet = 45_000L
+    private var ticked = 0L
+    private var last: TroubleKind? = null
+    private val chance = kotlin.random.Random.Default
+
+    fun trouble(k: TroubleKind) { if (Troubles.can(save, k)) { last = k; sheet = null; inside = false; news = null; trouble = Troubles.start(save, k, now(), chance) } }
+    fun tapTrouble(i: Int) { val t = trouble ?: return; Troubles.tap(save, t, i, now(), chance)?.let { settle(it) } }
+    private fun settle(t: Trouble) {
+        trouble = t
+        if (t.overAt == null) return
+        quiet = chance.nextLong(Balance.TROUBLE_EVERY_MS.first, Balance.TROUBLE_EVERY_MS.last)
+        news = Texts.troubleOver(t); newsAt = now()
+        val s = Troubles.end(save, t)
+        if (t.kind == TroubleKind.LAUNDRY) liked(Neighbour.TANAKA, s) else put(s)
+    }
+    private fun live() {
+        val t = now(); val gap = (t - ticked).coerceIn(0, 1000); ticked = t
+        if (news != null && t - newsAt > NEWS_MS) news = null
+        val x = trouble
+        if (x == null) {
+            if (sheet == null && !inside && hand == null) quiet -= gap
+            if (quiet <= 0 && sheet == null && hand == null) (TroubleKind.entries.filter { Troubles.can(save, it) }.let { l -> l.filter { it != last }.ifEmpty { l } }.randomOrNull(chance))?.let { trouble(it) }
+        } else if (x.overAt != null) { if (t - x.overAt!! > Troubles.LEAVE_MS) trouble = null }
+        else Troubles.step(save, x, t, chance).let { if (it !== x) settle(it) }
+    }
+    /** The game is put away: nobody can be caught now, so nobody comes. */
+    fun sleep() { trouble = null; asleep = true }
+    fun wake() { asleep = false }
+    private var asleep = false
+
     // ---------------------------------------------------------------- the beginning and the lesson
 
     fun begin(lesson: Boolean) = put(if (lesson) Tutorial.start(save, now()) else Tutorial.skip(save))
     fun skipLesson() = put(Tutorial.skip(save))
     fun understood() = put(Tutorial.understood(save, now()))
     /** Something may have happened by itself: the rice got ripe. */
-    fun tick() { if (Tutorial.step(save) != null) Tutorial.advance(save, now()).let { if (it != save) put(it) } }
+    fun tick() { if (Tutorial.step(save) != null) Tutorial.advance(save, now()).let { if (it != save) put(it) } else if (!asleep) live() }
 
     // ---------------------------------------------------------------- the school
 
     /** What the course offers now: the button «Учить» and everything that says «дальше». */
-    fun task(): Task = Course.next(save, now())
+    fun task(): Task = Course.next(save)
     /** One subject by itself; null — there is nothing in it now. */
-    fun task(k: Strand): Task? = Course.only(k, save, now())
+    fun task(k: Strand): Task? = Course.only(k, save)
     /** Does [t] — exactly what the button promised. */
     fun study(t: Task) {
+        if (Tutorial.step(save) == Tutorial.Step.GOAL) understood()   // «now study» — and so they do
         val p = place
-        if (p == Place.Learn || p == Place.KanaRound || p == Place.KanjiRound || p is Place.Lesson) leave(stack.removeAt(stack.size - 1))   // from one round straight to the next: «back» doesn't go through them all
+        if (p == Place.Learn || p is Place.Lesson) leave(stack.removeAt(stack.size - 1))   // from one round straight to the next: «back» doesn't go through them all
         when (t) {
             is Task.Talk -> openLesson(t.lesson.id)
-            is Task.Signs -> startKana(t.alphabet, t.row.isNotEmpty())
-            is Task.Words -> startRound()
-            is Task.Kanji -> startKanji(t.row.isNotEmpty())
-            is Task.Early -> t.strand.alphabet?.let { startKana(it) } ?: if (t.strand == Strand.KANJI) startKanji() else startRound()
+            is Task.Mix -> startRound(t.subjects)
             Task.Rest -> openSchool()
         }
     }
@@ -203,126 +290,71 @@ class GameModel(private val file: File, val voice: Voice) {
 
     fun setName(x: String) = put(save.copy(name = x.replace("\n", "").trimStart().take(NAME_MAX)))
     fun setLanguage(x: Language) = put(save.copy(language = x))
+    fun setCards(n: Int) = put(save.copy(cards = n))
+    fun setLetters(n: Int) = put(save.copy(letters = n))
+    fun setAloud(on: Boolean) { if (!on) voice.hush(); put(save.copy(aloud = on)) }
     /** From the beginning: the farm alone, or [all] — with everything learnt. */
     fun restart(all: Boolean) {
         put(if (all) save.wiped() else save.newGame())
-        left = 0; inside = false; floaters.clear()
+        left = 0; inside = false; camera = null; floaters.clear(); trouble = null; news = null; hand = null; told = null
         home()
     }
 
     var talk by mutableStateOf<Talk?>(null); private set
-    fun openLesson(id: String) { earned = 0; talk = Talk.begin(Lessons.byId.getValue(id)); go(Place.Lesson(id)) }
+    fun openLesson(id: String) {
+        val l = if (save.met) Lessons.byId.getValue(id) else Lessons.hello
+        earned = 0; talk = Talk.begin(l, save.name); go(Place.Lesson(l.id))
+    }
     /** On from the line [from] (a second tap on the same line does nothing). */
     fun listen(from: Talk) { if (talk === from) step(from.next()) }
     fun reply(from: Talk, o: Option) { if (talk === from) step(from.pick(o)) }
+    /** The answer to «What is your name?»; empty — not said. */
+    fun tell(from: Talk, name: String) { if (talk === from) { setName(name.trim()); step(from.tell(save.name)) } }
     private fun step(t: Talk) {
+        if (t.over && t.lesson === Lessons.hello) { put(save.copy(met = true, koto = save.koto + Balance.KOTO_HELLO)); home(); return }
         talk = t
         if (!t.over || t.lesson.id in save.lessons) return
         earned = t.right * Balance.KOTO_LESSON
         val words = t.lesson.words.filter { it !in save.words && it !in save.wanted }
-        put(save.copy(koto = save.koto + earned, lessons = save.lessons + t.lesson.id, wanted = words + save.wanted).finished(t.lesson.strand))
+        put(save.copy(koto = save.koto + earned, lessons = save.lessons + t.lesson.id, wanted = words + save.wanted).finished(lesson = true))
     }
 
     // ---------------------------------------------------------------- the cards
 
-    private var round: Round? = null
+    /** The round being played; stays after its end: the last page tells what was new. */
+    var round by mutableStateOf<Round?>(null); private set
     var card by mutableStateOf<Card?>(null); private set
     var progress by mutableFloatStateOf(0f); private set
     var earned by mutableIntStateOf(0); private set
-    var newWords by mutableStateOf<List<Word>>(emptyList()); private set
+    /** The table that is open. */
+    var alphabet by mutableStateOf(Alphabet.HIRAGANA)
 
-    fun startRound() {
-        val r = Study.round(save, now())
+    private fun startRound(subjects: List<Strand>) {
+        val r = Round(save, subjects)
         round = r
         card = r.card
-        progress = 0f; earned = 0; newWords = emptyList()
+        progress = 0f; earned = 0
         go(Place.Learn)
     }
 
-    /** Returns the kotodama for the answer. */
-    fun answer(right: Boolean): Int {
+    /** Returns the petals for the answer. [slips] — lives lost while writing. */
+    fun answer(right: Boolean, slips: Int = 0): Int {
         val r = round ?: return 0
-        val gain = r.answer(right, now())
-        earned = r.earned
-        // the lesson goes on when the round is over, not in the middle of it
-        put(save.copy(koto = save.koto + gain, words = r.progress, wanted = save.wanted.filter { it !in r.progress }), lesson = false)
-        return gain
+        return r.answer(right, now(), slips).also { keep(r, it) }
     }
 
     /** From the card [from] to the next one (a tap and the timer may come together — the second does nothing). */
     fun next(from: Card) {
         val r = round ?: return
         if (r.card !== from) return
-        r.next()
-        progress = r.done.toFloat() / (r.done + r.left)
-        newWords = r.newWords.toList()
+        val gain = r.next(now())
+        progress = r.done.toFloat() / r.size
         card = r.card
-        if (r.card == null) put(save.finished(Strand.WORDS))
+        if (from.look) keep(r, gain)
+        if (r.card == null) put(save.finished(lesson = false))
     }
-
-    // ---------------------------------------------------------------- the alphabet
-
-    var alphabet by mutableStateOf(Alphabet.HIRAGANA)
-    private var kana: KanaRound? = null
-    var signCard by mutableStateOf<SignCard?>(null); private set
-    var newSigns by mutableStateOf<List<Sign>>(emptyList()); private set
-
-    fun startKana(a: Alphabet, fresh: Boolean = true) {
-        val r = KanaRound(a, save, now(), fresh = fresh)
-        kana = r
-        alphabet = a
-        signCard = r.card
-        progress = 0f; earned = 0; newSigns = emptyList()
-        go(Place.KanaRound)
-    }
-
-    fun answerSign(right: Boolean) {
-        val r = kana ?: return
-        val gain = r.answer(right, now())
-        earned = r.earned
-        put(save.copy(koto = save.koto + gain, signs = r.progress), lesson = false)
-    }
-
-    fun nextSign(from: SignCard) {
-        val r = kana ?: return
-        if (r.card !== from) return
-        r.next()
-        progress = r.done.toFloat() / (r.done + r.left)
-        newSigns = r.newSigns.toList()
-        signCard = r.card
-        if (r.card == null) put(save.finished(alphabet.strand))
-    }
-
-    // ---------------------------------------------------------------- the kanji
-
-    private var glyphs: GlyphRound? = null
-    var glyphCard by mutableStateOf<GlyphCard?>(null); private set
-    var newGlyphs by mutableStateOf<List<Glyph>>(emptyList()); private set
-
-    fun startKanji(fresh: Boolean = true) {
-        val r = GlyphRound(save, now(), fresh = fresh)
-        glyphs = r
-        glyphCard = r.card
-        progress = 0f; earned = 0; newGlyphs = emptyList()
-        go(Place.KanjiRound)
-    }
-
-    fun answerGlyph(right: Boolean) {
-        val r = glyphs ?: return
-        val gain = r.answer(right, now())
-        earned = r.earned
-        put(save.copy(koto = save.koto + gain, kanji = r.progress), lesson = false)
-    }
-
-    fun nextGlyph(from: GlyphCard) {
-        val r = glyphs ?: return
-        if (r.card !== from) return
-        r.next()
-        progress = r.done.toFloat() / (r.done + r.left)
-        newGlyphs = r.newGlyphs.toList()
-        glyphCard = r.card
-        if (r.card == null) put(save.finished(Strand.KANJI))
-    }
+    /** The lesson of the farm goes on when the round is over, not in the middle of it. */
+    private fun keep(r: Round, gain: Int) { earned = r.earned; put(r.into(save).let { it.copy(koto = it.koto + gain) }, lesson = false) }
 
     fun toggleDeck(id: String) = put(save.copy(off = if (id in save.off) save.off - id else save.off + id))
 
@@ -342,15 +374,20 @@ class GameModel(private val file: File, val voice: Voice) {
 
     // ---------------------------------------------------------------- the test panel (debug builds only)
 
-    fun testGift() = put(save.copy(koto = save.koto + 50, coins = save.coins + 500, stock = Crop.entries.associateWith { save.has(it) + 50 }))
+    fun testGift() = put(save.copy(koto = save.koto + 250, coins = save.coins + 500, stock = Crop.entries.associateWith { save.has(it) + 50 }))
     fun testRipen() = put(save.copy(plots = save.plots.map { if (it.sownAt == null) it else it.copy(sownAt = 0) }))
-    fun testDue() = put(save.copy(words = save.words.mapValues { it.value.copy(due = 0) }, signs = save.signs.mapValues { it.value.copy(due = 0) }, kanji = save.kanji.mapValues { it.value.copy(due = 0) }))
+    fun testLearnt() {
+        fun up(m: Map<String, WordState>) = m.mapValues { WordState(Balance.LEARNT, now()) }
+        put(save.copy(words = up(save.words), signs = up(save.signs), kanji = up(save.kanji), phrases = up(save.phrases)))
+    }
     fun testLessons() = put(save.copy(lessons = if (save.lessons.size == Lessons.all.size) emptySet() else Lessons.byId.keys))
 
     // ---------------------------------------------------------------- the file
 
     private fun put(s: Save, lesson: Boolean = true) {
-        val x = Orders.fill(if (lesson) Tutorial.advance(s, now()) else s)
+        // the first rice begins to grow when the game itself begins, not at the pictures before it
+        val g = if (s.tutorial == Tutorial.NEW) s else Farm.grow(s, now())
+        val x = Orders.fill(if (lesson) Tutorial.advance(g, now()) else g)
         save = x
         disk.execute { write(x) }
     }
@@ -373,5 +410,5 @@ class GameModel(private val file: File, val voice: Voice) {
         return Save()
     }
 
-    companion object { const val FLOAT_MS = 1600L; private const val NAME_MAX = 16 }
+    companion object { const val FLOAT_MS = 1600L; const val NEWS_MS = 6000L; const val NAME_MAX = 16 }
 }

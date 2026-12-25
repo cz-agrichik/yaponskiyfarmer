@@ -13,6 +13,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,12 +29,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +72,16 @@ val Rounded = FontFamily(Font(R.font.mplus_rounded_500, FontWeight.Medium), Font
 fun FarmerTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = lightColorScheme(primary = Pink, background = Paper, surface = Paper, onSurface = Ink)) {
     CompositionLocalProvider(LocalTextStyle provides TextStyle(fontFamily = Rounded, fontWeight = FontWeight.Medium, color = Ink, fontSize = 16.sp), content = content)
 }
+
+/** On a tablet everything is larger, as if a phone were held closer: otherwise small cards would hang in the middle of a large empty screen. */
+@Composable
+fun Large(content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val d = LocalDensity.current
+    val k = (minOf(maxWidth, maxHeight) / PHONE).coerceIn(1f, 1.6f)
+    CompositionLocalProvider(LocalDensity provides if (k == 1f) d else Density(d.density * k, d.fontScale), content = content)
+}
+/** The narrow side of a screen after which it isn't a phone any more. */
+private val PHONE = 560.dp
 
 @Composable
 fun Label(text: String, size: TextUnit = 16.sp, bold: Boolean = false, color: Color = Ink, modifier: Modifier = Modifier, align: TextAlign? = null) =
@@ -137,3 +154,13 @@ fun Header(title: String, onBack: () -> Unit, sub: String? = null, tail: @Compos
 fun SoundButton(onClick: () -> Unit) = Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE3F1F8)).clickable(role = Role.Button, onClick = onClick), Alignment.Center) {
     Icon(Art.soundIcon, 28.dp)
 }
+
+/** Where the player writes the name. [onDone] — the keyboard's «done». */
+@Composable
+fun NameField(name: String, onChange: (String) -> Unit, back: Color, onDone: (() -> Unit)? = null) = BasicTextField(
+    name, onChange, Modifier.fillMaxWidth().clip(CircleShape).background(back).padding(18.dp, 13.dp), singleLine = true,
+    textStyle = TextStyle(fontFamily = Rounded, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Ink),
+    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+    keyboardActions = KeyboardActions(onDone = { if (onDone != null) onDone() else defaultKeyboardAction(ImeAction.Done) }),
+    decorationBox = { field -> Box { if (name.isEmpty()) Label(Texts.yourName, 17.sp, color = InkSoft); field() } },
+)

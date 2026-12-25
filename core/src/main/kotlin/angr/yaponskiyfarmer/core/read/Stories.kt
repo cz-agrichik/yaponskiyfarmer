@@ -1,39 +1,21 @@
 package angr.yaponskiyfarmer.core.read
 
+import angr.yaponskiyfarmer.core.Data
 import angr.yaponskiyfarmer.core.learn.Word
 import angr.yaponskiyfarmer.core.learn.Words
 
-/** The form a word has in the text and the grammar article about it. */
-enum class Form(val code: String, val label: String, val article: String) {
-    MASU("masu", "вежливая форма: делает или сделает", "g:masu"),
-    MASEN("masen", "вежливое «не»: не делает", "g:masu"),
-    MASHITA("mashita", "вежливое прошедшее: сделал", "g:masu"),
-    MASENDESHITA("masendeshita", "вежливое прошедшее с «не»: не сделал", "g:masu"),
-    TE("te", "форма て: «сделал — и…»", "g:te"),
-    TEIMASU("teimasu", "действие идёт сейчас или длится", "g:teiru"),
-    TEIMASEN("teimasen", "сейчас этого не происходит", "g:teiru"),
-    TEKUDASAI("tekudasai", "форма て для просьбы", "g:tekudasai"),
-    STEM("stem", "основа: «чтобы сделать» перед に", "g:niiku"),
-    KUTE("kute", "форма くて: «какой — и…»", "g:iadj"),
-    KUNAI("kunai", "«не» у прилагательного", "g:iadj"),
-    KATTA("katta", "прошедшее время прилагательного", "g:iadj"),
-    HOUR("hour", "число со счётным словом", "g:counters"),
-    NAN("nan", "何 перед «д», «т», «н» читается «нан»", "g:questions"),
-    POLITE("polite", "вежливая приставка お", "g:polite");
-    companion object { fun of(code: String) = entries.firstOrNull { it.code == code } ?: error("Нет формы «$code»") }
+/** The form a word has in the text and the grammar article about it: grammar/forms.txt. */
+class Form(val code: String, val label: String, val article: String) {
+    companion object {
+        val all: List<Form> by lazy { Data.lines("grammar/forms.txt").map { l -> val (code, label, article) = l.split(';'); Form(code, label, article) } }
+        fun of(code: String) = all.firstOrNull { it.code == code } ?: error("Нет формы «$code»")
+    }
 }
 
-/** Particles and です: the same few in every sentence, explained once. */
-class Particle(val gloss: String, val article: String)
+/** Particles and です: the same few in every sentence, explained once (grammar/particles.txt). [closes] — a piece of the sentence that can change places ends with it. */
+class Particle(val gloss: String, val article: String, val closes: Boolean)
 object Particles {
-    val all: Map<String, Particle> = mapOf(
-        "は" to Particle("тема: о чём речь", "g:wa"), "が" to Particle("кто или что именно", "g:ga"), "を" to Particle("на что направлено действие", "g:o"),
-        "に" to Particle("где, куда, когда, кому", "g:ni"), "へ" to Particle("в сторону, куда", "g:e"), "で" to Particle("где делают; чем", "g:de"),
-        "と" to Particle("«и», «с»; перед «говорить» — конец чужих слов", "g:to"), "も" to Particle("тоже, и; «ни… ни…»", "g:mo"), "の" to Particle("чей, какой", "g:no"),
-        "か" to Particle("вопрос", "g:ka"), "よ" to Particle("«имей в виду!»", "g:yo-ne"), "ね" to Particle("«правда?»", "g:yo-ne"),
-        "から" to Particle("от, с; потому что", "g:kara-made"), "まで" to Particle("до", "g:kara-made"), "だけ" to Particle("только", "g:dake"),
-        "です" to Particle("есть, является", "g:desu"), "でした" to Particle("был, была", "g:desu"),
-    )
+    val all: Map<String, Particle> by lazy { Data.lines("grammar/particles.txt").associate { l -> val f = l.split(" | "); f[0] to Particle(f[1], f[2], f.getOrNull(3) == "+") } }
 }
 
 /** A word of a story. [gloss] — what it means right here; [word] — its card in the decks (null — a name, a particle, a dot). */
@@ -48,7 +30,7 @@ class Story(val id: String, val title: List<JaWord>, val titleRu: String, val ab
 }
 
 object Stories {
-    val all: List<Story> by lazy { parse(Stories::class.java.getResourceAsStream("/stories/all.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }) }
+    val all: List<Story> by lazy { parse(Data.text("stories/all.txt")) }
     fun of(id: String) = all.first { it.id == id }
     /** What the librarian offers: the first one not read yet, they go from the easy to the hard; null — all are read. */
     fun next(read: Set<String>): Story? = all.firstOrNull { it.id !in read }

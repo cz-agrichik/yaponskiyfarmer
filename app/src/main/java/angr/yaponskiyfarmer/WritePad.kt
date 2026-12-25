@@ -87,14 +87,14 @@ fun StrokeMovie(shape: Shape, modifier: Modifier = Modifier, color: Color = Ink)
 private const val GAP = 220f
 
 /** A stroke on its way: from under the finger into its place, or, refused, out of sight. */
-private class Moving(val line: Stroke, val index: Int, val born: Long)
+private class Moving(val line: Stroke, val index: Int, val born: Long, val free: Boolean = false)
 private const val SETTLE = 220f
 private const val FADE = 700f
 private const val POINTS = 40
 
 /**
  * The pad to write on with a finger, a stroke at a time. A stroke that is taken turns at once into the model's own one, so the sign comes
- * out neat; one that isn't goes red and out. [guide] — the grey sign lies under the finger and the next stroke shows the way;
+ * out neat; one that isn't goes red and out (golden, if it was right and only came at a wrong time). [guide] — the grey sign lies under the finger and the next stroke shows the way;
  * without it the way is shown only when the stroke doesn't come out (Writing.show).
  */
 @Composable
@@ -135,7 +135,7 @@ fun WritePad(writing: Writing, guide: Boolean, modifier: Modifier = Modifier, on
                     val was = state
                     val now = was.draw(line)
                     if (now === was) return@awaitEachGesture
-                    val moving = Moving(even(line, POINTS), was.passed, ms)
+                    val moving = Moving(even(line, POINTS), was.passed, ms, now.free)
                     if (now.passed > was.passed) { taken = moving; refused = null } else refused = moving
                     change(now)
                 }
@@ -158,7 +158,7 @@ fun WritePad(writing: Writing, guide: Boolean, modifier: Modifier = Modifier, on
             ink(s, Pink.copy(alpha = .45f), pen * .6f, t.coerceIn(0f, 1f))
             drawCircle(Pink, size.width * pen * .43f, Offset(s[0].x * size.width, s[0].y * size.height))
         }
-        refused?.let { r -> val t = (ms - r.born) / FADE; if (t < 1f) ink(r.line, Red.copy(alpha = (1.4f - 1.4f * t).coerceIn(0f, 1f)), pen * .73f) }
+        refused?.let { r -> val t = (ms - r.born) / FADE; if (t < 1f) ink(r.line, (if (r.free) Gold else Red).copy(alpha = (1.4f - 1.4f * t).coerceIn(0f, 1f)), pen * .73f) }
         ink(under, PinkDark, pen * .73f)
     }
 }

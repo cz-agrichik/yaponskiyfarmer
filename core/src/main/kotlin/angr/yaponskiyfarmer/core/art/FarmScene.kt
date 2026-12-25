@@ -1,9 +1,14 @@
 package angr.yaponskiyfarmer.core.art
 
 import angr.yaponskiyfarmer.core.game.Balance
+import angr.yaponskiyfarmer.core.game.Crop
 import angr.yaponskiyfarmer.core.game.Farm
 import angr.yaponskiyfarmer.core.game.Field
+import angr.yaponskiyfarmer.core.game.Neighbour
+import angr.yaponskiyfarmer.core.game.Neighbours
+import angr.yaponskiyfarmer.core.game.Orders
 import angr.yaponskiyfarmer.core.game.Save
+import angr.yaponskiyfarmer.core.game.Trouble
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -25,9 +30,10 @@ object FarmScene {
     const val BOTTOM = (Balance.FIELD + Art.FRONT) * 2 * Iso.H + 6
 
     /** [trip] — the seconds since the truck left with an order; null — it stands in the yard. [news] — a new lesson waits at school.
-     * [open] — how far the roof is off, 0…1: the player looks into the house. */
-    fun build(s: Save, now: Long, seconds: Float, view: View, trip: Float? = null, news: Boolean = false, open: Float = 0f): List<Placed> {
+     * [open] — how far the roof is off, 0…1: the player looks into the house. [trouble] — what has to be tapped now. */
+    fun build(s: Save, now: Long, seconds: Float, view: View, trip: Float? = null, news: Boolean = false, open: Float = 0f, trouble: Trouble? = null): List<Placed> {
         val out = ArrayList<Placed>(200)
+        val lay2 = ArrayList<Placed>()      // over everything that stands
         fun lay(p: Placed) { if (view.sees(p)) out += p }
         val wind = sin(seconds * .8f) * .012f
         fun placed(t: Village.Thing) = Placed(t.sprite, Iso.x(t.u, t.v), Iso.y(t.u, t.v), t.scale, if (t.sway) wind else 0f)
@@ -36,7 +42,7 @@ object FarmScene {
         lay(Placed(Art.yard, 0f, 0f))
         for (v in 0 until Field.SIZE) for (u in 0 until Field.SIZE) if (!Field.isHouse(u, v)) {
             val p = s.plots[Field.index(u, v)]
-            lay(Placed(if (p.bed != null) Art.bed.getValue(p.bed) else if (p.open) Art.bare else Art.meadow[((u * 73 + 5) * (v * 37 + 11) shr 3) % 3], Iso.x(u + .5f, v + .5f), Iso.y(u + .5f, v + .5f)))
+            lay(Placed(if (p.bed != null) (if (p.fine) Art.fineBed else Art.bed).getValue(p.bed) else if (p.open) Art.bare else Art.meadow[((u * 73 + 5) * (v * 37 + 11) shr 3) % 3], Iso.x(u + .5f, v + .5f), Iso.y(u + .5f, v + .5f)))
         }
 
         // all that stands, by how near it is
@@ -47,6 +53,7 @@ object FarmScene {
         val road = ArrayList<Village.Thing>()
         road += Village.traffic(seconds)
         truck(trip, seconds, road)
+        val parked = trip == null || trip >= TRIP
         for (t in road) stand(placed(t), t.deep)
 
         val half = Balance.HOUSE / 2f
@@ -63,14 +70,46 @@ object FarmScene {
         for (v in 0 until Field.SIZE) for (u in 0 until Field.SIZE) {
             val p = s.plots[Field.index(u, v)]
             if (p.sownAt == null || p.bed == null || Field.isHouse(u, v)) continue
-            stand(Art.plants.getValue(p.bed)[Art.stage(Farm.growth(p, now))], u + .5f, v + .5f, lean = sin(seconds * 1.6f + u * .9f + v * .6f) * .07f,
-                alpha = if (u <= Balance.HOUSE && v <= Balance.HOUSE) 1f - open * .72f else 1f)   // what grows before the house doesn't hide the room
+            val pale = if (u <= Balance.HOUSE && v <= Balance.HOUSE) 1f - open * .72f else 1f   // what grows before the house doesn't hide the room
+            stand((if (p.fine) Art.finePlants else Art.plants).getValue(p.bed)[Art.stage(Farm.growth(s, p, now))], u + .5f, v + .5f, lean = sin(seconds * 1.6f + u * .9f + v * .6f) * .07f,
+                alpha = pale)
+            // the fine sort twinkles: three stars, each in its own time
+            if (p.fine) for (k in 0..2) {
+                val t = sin(seconds * 2.4f + k * 2.1f + u * 1.3f + v * 2.3f)
+                if (t > -.3f) stand(Art.star, u + .5f + (k - 1) * .27f, v + .5f - (k - 1) * .27f, depth = u + v + 1.02f, scale = .4f + (t + .3f) * .75f, up = 12f + (k * 7 + u * 3) % 12, alpha = pale)
+            }
         }
+        // the neighbours at their places, and Natsu by her truck while it is here; over them — what they want, or that there is enough of it already
+        fun mind(u: Float, v: Float, ready: Boolean, wants: Crop?) {
+            val x = Iso.x(u, v); val y = Iso.y(u, v) - abs(sin(seconds * 2.2f + u)) * 4
+            if (ready) lay2 += Placed(Village.bell, x, y - 64, .8f) else if (wants != null) { lay2 += Placed(Art.thought, x + 8, y - 94); lay2 += Placed(Art.icon(wants), x + 8, y - 94, .8f) }
+        }
+        for (n in Neighbour.entries) if (parked || n != Neighbour.NATSU) {
+            val (u, v) = PLACES.getValue(n); stand(People.figure(Person.of(n)), u, v, up = hop(n.ordinal * 1.3f + 3f))
+            val a = s.asks[n]?.takeIf { it.from <= now }; if (a != null) mind(u, v, Orders.ready(s, a, now), a.goods.keys.first())
+        }
+        if (parked) mind(PARK_U + TRUCK / 2, PARK_V, s.orders.any { Orders.ready(s, it, now) }, null)      // over the truck: there is enough for an order from the town
+        // what the neighbours gave stands at the near edge
+        for ((i, n) in Neighbour.entries.withIndex()) if (Neighbours.level(s, n) > 0) GIFTS[i].let { (u, v) -> stand(Art.gift(n), u, v, scale = 1.25f) }
         stands.sortBy { it.first }
         stands.mapTo(out) { it.second }
+        lay2.forEach(::lay)
+        trouble?.let { t -> TroubleScene.spots(t, now).forEach { it.pictures.forEach(::lay) } }
         if (news) lay(Placed(Village.bell, SCHOOL_X, SCHOOL_Y - 62 - abs(sin(seconds * 3f)) * 7))
         return out
     }
+
+    /** The scarecrow, the postbox, the banner by the road. */
+    private val GIFTS = listOf(Field.SIZE + .28f to 2.4f, -.55f to Field.SIZE - 1.35f, Field.SIZE + .28f to .35f)
+
+    /** Kenta with his bicycle by the bus stop, Tanaka-san by her garden, Natsu by the truck. */
+    val PLACES = mapOf(Neighbour.TANAKA to (3.2f to 8.5f), Neighbour.KENTA to (-5.0f to .25f), Neighbour.NATSU to (3.5f to -.25f))
+
+    private fun near(x: Float, y: Float, u: Float, v: Float) = abs(x - Iso.x(u, v)) < 27 && y - Iso.y(u, v) in -108f..10f
+    /** The one under the finger — or what they think of. [parked] — the truck stands in the yard, and Natsu with it. */
+    fun neighbourAt(x: Float, y: Float, parked: Boolean = true): Neighbour? = Neighbour.entries.firstOrNull { val (u, v) = PLACES.getValue(it); near(x, y, u, v) && (parked || it != Neighbour.NATSU) }
+    /** Is it the truck in the yard? */
+    fun isTruck(x: Float, y: Float) = x - Iso.x(PARK_U, PARK_V) in -14f..112f && y - Iso.y(PARK_U, PARK_V) in -92f..32f
 
     private const val PARK_U = Field.SIZE - 2.3f
     private const val PARK_V = -.82f

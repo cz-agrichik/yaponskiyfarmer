@@ -1,6 +1,6 @@
 package angr.yaponskiyfarmer.core.learn
 
-import angr.yaponskiyfarmer.core.game.Balance
+import angr.yaponskiyfarmer.core.Data
 import angr.yaponskiyfarmer.core.game.Save
 import angr.yaponskiyfarmer.core.help.Kanji
 import angr.yaponskiyfarmer.core.help.N5
@@ -32,7 +32,7 @@ class GlyphStep(val title: String, val gate: String, val list: List<Glyph>)
 
 /** The kanji of N5 as a course: resources/kanji/learn.txt. */
 object Glyphs {
-    val steps: List<GlyphStep> by lazy { parse(Glyphs::class.java.getResourceAsStream("/kanji/learn.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }) }
+    val steps: List<GlyphStep> by lazy { parse(Data.text("kanji/learn.txt")) }
     val all: List<Glyph> by lazy { steps.flatMap { it.list } }
     val byText: Map<String, Glyph> by lazy { all.associateBy { it.text } }
     /** Every example with the sign in it, also those written at other signs. */
@@ -45,9 +45,9 @@ object Glyphs {
         for (block in src.split(Regex("\\n(?=## )"))) {
             val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() && (!it.startsWith("#") || it.startsWith("## ")) }
             if (lines.isEmpty()) continue
-            val (title, gate) = lines[0].drop(3).split(';')
+            val title = lines[0].drop(3).trim()
             val step = out.size
-            out += GlyphStep(title, gate, lines.drop(1).map { l ->
+            out += GlyphStep(title, Gates.ofStep(title).id, lines.drop(1).map { l ->
                 val f = l.split(';')
                 require(f.size == 3 && f[0].length == 1) { "Не разобрать строку: $l" }
                 Glyph(info[f[0][0]] ?: error("${f[0]}: нет в kanji.csv"), step, f[1], f[2].split(" | ").map { w -> val (ja, ru) = w.split(" = "); GlyphWord(Ja.word(ja), ru) })
@@ -57,40 +57,30 @@ object Glyphs {
     }
 
     fun open(g: Glyph, s: Save): Boolean = !s.learns(Strand.IDEAS) || steps[g.step].gate in s.lessons
-    /** What is left of the step to learn now. Empty — all are learnt, or a lesson goes first ([waits]). */
-    fun nextRow(s: Save): List<Glyph> {
-        val first = all.firstOrNull { it.text !in s.kanji } ?: return emptyList()
-        if (!open(first, s)) return emptyList()
-        val left = steps[first.step].list.filter { it.text !in s.kanji }
-        // four are two and two, not three and a lonely one
-        return left.take(if (left.size == Balance.NEW_KANJI + 1) Balance.NEW_KANJI - 1 else Balance.NEW_KANJI)
-    }
+    /** The next one to learn. null — all are learnt, or a lesson goes first ([waits]). */
+    fun next(s: Save): Glyph? = all.firstOrNull { it.text !in s.kanji }?.takeIf { open(it, s) }
     fun waits(s: Save): String? = all.firstOrNull { it.text !in s.kanji }?.takeIf { !open(it, s) }?.let { steps[it.step].gate }
-    fun due(s: Save, now: Long): List<Glyph> = all.filter { (s.kanji[it.text]?.due ?: Long.MAX_VALUE) <= now }
-    fun shaky(s: Save): Int = all.count { (s.kanji[it.text]?.level ?: 9) <= 1 }
 
     /** The words with this sign that can be read when [known] are known: its own first. */
     fun readable(g: Glyph, known: (String) -> Boolean): List<GlyphWord> = bySign.getValue(g.sign).filter { w -> w.signs.all { it == g.sign || known("$it") } }
     /** Are all the kanji of this writing learnt? With no kanji in it there is nothing to show: false. */
     fun known(text: String, s: Save): Boolean = text !in usuallyKana && text.any { it in '一'..'龯' } && text.all { it !in '一'..'龯' || "$it" in s.kanji }
     /** The dictionary has them in kanji, people write them in kana. */
-    private val usuallyKana = setOf("今日は", "何れ", "何の", "何時", "何時も", "出来る", "下さい")
+    private val usuallyKana: Set<String> by lazy { Data.lines("words/kana.txt").toSet() }
 
-    // what beginners mix up: the wrong answers come from here first
-    private val alike = listOf(
-        "人入八大", "大天本木休", "木本休来水", "日目白百月", "月日目円用", "土上下工", "十千午半", "午年半十", "水木火小少", "火水人大小", "大天小犬", "右左名古石", "口日目四円国", "四西国口円", "手毎年午", "父母友六", "六父八立", "母毎女安",
-        "見買耳目", "耳目見聞", "間聞時日", "聞間耳開", "語話読言", "話語読電", "会今食金", "今会食分", "高店駅古", "店高古国", "東車電書", "車東中間", "書東車言", "学字子気空", "空学安気", "安女空学", "先生年土", "生先立土", "男前間父", "前後時男", "花休何安", "週道間後", "道週前食",
-        "外名多右", "名外多右", "行後何外", "後行何前", "何休後行", "左右友父", "友左右父", "雨電両円", "電雨車魚", "新話社校", "駅社道読", "魚電買見", "北外出比", "万五九七", "九七万力", "七九十北", "分今八万", "出山入北", "山出川小", "川山三小", "足出口見", "中口車半", "社休校会", "校社休本", "五三万王", "三二五川", "一二三十", "二一三土", "千十午年", "百白日目", "白百日目", "南雨円時", "西四百国", "円月四南", "長書車食", "食飲長金", "飲食読休", "女母子安", "子女学手", "多名外少", "少小多川", "気年来先", "来気年木", "金食会土", "立六土生", "古右左百", "下上土不", "買見魚読", "半平午手", "国四円西", "毎母海年", "時間寺日", "読話語言", "言語話読", "天大人火", "入人八分", "八人入六",
-    )
+    /** What beginners mix up, kanji/alike.txt: the wrong answers come from here first. */
+    private val alike: List<String> by lazy { Data.lines("kanji/alike.txt").map { it.replace(" ", "") } }
     fun alike(g: Glyph): List<Glyph> = alike.filter { it[0] == g.sign }.flatMap { it.drop(1).toList() }.plus(alike.filter { g.sign in it }.map { it[0] }).distinct().filter { it != g.sign }.mapNotNull { byText["$it"] }
 }
 
-sealed interface GlyphCard {
+sealed interface GlyphCard : Card {
     val glyph: Glyph
+    override val strand: Strand get() = Strand.KANJI
+    override val key: String get() = glyph.text
     /** Meeting: the strokes draw themselves, the meaning, what it looks like, the words. */
-    class Meet(override val glyph: Glyph) : GlyphCard
+    class Meet(override val glyph: Glyph) : GlyphCard { override val look get() = true }
     /** Over the grey model, stroke by stroke. */
-    class Trace(override val glyph: Glyph) : GlyphCard
+    class Trace(override val glyph: Glyph) : GlyphCard { override val look get() = true }
     /** Sign → meaning, or meaning → sign. */
     class Meaning(override val glyph: Glyph, val toMeaning: Boolean, val options: List<Glyph>) : GlyphCard
     /** How is this word read? The first part of the exam. */
@@ -101,106 +91,42 @@ sealed interface GlyphCard {
     class Write(override val glyph: Glyph, val word: GlyphWord) : GlyphCard
 }
 
-/**
- * A round of kanji: a few new ones (met and traced, then recognised, then read in a word, then written from memory) and what is due.
- * The same rules as for the kana and the words: a mistake takes nothing away, the sign comes back at the end.
- */
-class GlyphRound(save: Save, now: Long, private val rnd: Random = Random.Default, /** new ones may come, too */ fresh: Boolean = true) {
-    private enum class Kind { LOOK, NEW, NEW_LAST, DUE, EARLY, RETRY }
-    private class Step(val card: GlyphCard, val kind: Kind)
+/** Makes the cards about kanji. [known] — is the sign known, or does it come in this round? Only such stand in the words. */
+class GlyphDealer(private val rnd: Random, private val known: (String) -> Boolean) {
+    private fun word(g: Glyph) = Glyphs.readable(g, known).ifEmpty { g.examples }.random(rnd)
 
-    private val queue = ArrayDeque<Step>()
-    private val states = HashMap(save.kanji)
-    private var answered = false
-    private val news: List<Glyph>
-
-    val progress: Map<String, WordState> get() = HashMap(states)
-    var done = 0; private set
-    var earned = 0; private set
-    val newGlyphs = ArrayList<Glyph>()
-    val card: GlyphCard? get() = queue.firstOrNull()?.card
-    val left: Int get() = queue.size
-
-    init {
-        val due = Glyphs.due(save, now).sortedBy { states.getValue(it.text).due }.take(Balance.ROUND)
-        news = if (!fresh || due.size >= Balance.ROUND || Glyphs.shaky(save) >= Balance.SHAKY_MAX) emptyList() else Glyphs.nextRow(save)
-        val early = if (due.isEmpty() && news.isEmpty()) Glyphs.all.filter { it.text in states }.sortedBy { states.getValue(it.text).due }.take(Balance.ROUND) else emptyList()
-
-        for (g in news) { queue += Step(GlyphCard.Meet(g), Kind.LOOK); queue += Step(GlyphCard.Trace(g), Kind.LOOK) }
-        for (g in news.shuffled(rnd)) queue += Step(meaning(g, true), Kind.NEW)
-        queue += (due.map { Step(ask(it), Kind.DUE) } + early.map { Step(ask(it), Kind.EARLY) }).shuffled(rnd)
-        for (g in news.shuffled(rnd)) queue += Step(read(g), Kind.NEW)
-        for (g in news.shuffled(rnd)) queue += Step(write(g), Kind.NEW_LAST)
-    }
-
-    /** Meet and Trace want no answer. */
-    val needsAnswer: Boolean get() = card != null && card !is GlyphCard.Meet && card !is GlyphCard.Trace
-
-    fun answer(right: Boolean, now: Long): Int {
-        val step = queue.first()
-        check(needsAnswer && !answered)
-        answered = true
-        val id = step.card.glyph.text
-        val old = states[id]
-        when (step.kind) {
-            Kind.NEW_LAST -> { states[id] = WordState(1, if (right) now + Balance.repeatAfter(1) else now); newGlyphs += step.card.glyph }
-            Kind.DUE -> { val level = ((old?.level ?: 1) + if (right) 1 else -1).coerceIn(1, Balance.LEVEL_MAX); states[id] = WordState(level, now + Balance.repeatAfter(if (right) level else 1)) }
-            Kind.EARLY -> if (!right && old != null) states[id] = old.copy(due = now)
-            Kind.LOOK, Kind.NEW, Kind.RETRY -> {}
-        }
-        if (!right) {
-            val c = step.card
-            if (c is GlyphCard.Write) queue += Step(GlyphCard.Trace(c.glyph), Kind.LOOK)
-            queue += Step(when (c) { is GlyphCard.Meaning -> meaning(c.glyph, c.toMeaning); is GlyphCard.Read -> read(c.glyph, c.word); is GlyphCard.Spell -> spell(c.glyph, c.word); else -> c }, Kind.RETRY)
-            return 0
-        }
-        val gain = if (step.kind == Kind.DUE) Balance.KOTO_DUE else Balance.KOTO_ANSWER
-        earned += gain
-        return gain
-    }
-
-    fun next(): Boolean {
-        check(answered || !needsAnswer)
-        queue.removeFirst()
-        done++
-        answered = false
-        return queue.isNotEmpty()
-    }
-
-    private fun known(text: String) = text in states || news.any { it.text == text }
-    private fun word(g: Glyph) = Glyphs.readable(g, ::known).random(rnd)
-
-    private fun ask(g: Glyph): GlyphCard = when (rnd.nextInt(if ((states[g.text]?.level ?: 1) <= 1) 6 else 9)) {
+    /** A question without the pen: the meaning, the reading, the spelling. */
+    fun quiz(g: Glyph): GlyphCard = when (if (Glyphs.readable(g, known).isEmpty()) 0 else rnd.nextInt(8)) {   // 天 has no word to be read in until 気 is met
         0, 1 -> meaning(g, true)
         2 -> meaning(g, false)
         3, 4, 5 -> read(g)
-        6, 7 -> spell(g)
-        else -> write(g)
+        else -> spell(g)
     }
     /** The sign's own sound has to be heard in the word: not 今日, read as a whole. */
-    private fun write(g: Glyph): GlyphCard = GlyphCard.Write(g, Glyphs.readable(g, ::known).filter { w -> w.ja.parts.any { it.first == g.text } }.ifEmpty { g.examples }.random(rnd))
+    fun write(g: Glyph): GlyphCard = GlyphCard.Write(g, Glyphs.readable(g, known).filter { w -> w.ja.parts.any { it.first == g.text } }.ifEmpty { g.examples }.random(rnd))
 
     /** Lookalikes first — of those the player has seen; then the neighbours. */
     private fun others(g: Glyph): List<Glyph> { val alike = Glyphs.alike(g); return Glyphs.all.filter { it !== g }.shuffled(rnd).sortedBy { (if (known(it.text)) 0 else if (it.step <= g.step) 2 else 4) + (if (it in alike) 0 else if (it.step == g.step) 1 else 2) } }
-    private fun meaning(g: Glyph, toMeaning: Boolean) = GlyphCard.Meaning(g, toMeaning, (others(g).take(3) + g).shuffled(rnd))
+    fun meaning(g: Glyph, toMeaning: Boolean) = GlyphCard.Meaning(g, toMeaning, (others(g).take(3) + g).shuffled(rnd))
     /** Here only the shape matters: lookalikes even if they are not learnt yet. A sign that makes another real word of it with the same reading isn't a mistake, so it doesn't come. */
-    private fun spell(g: Glyph, w: GlyphWord = word(g)): GlyphCard {
+    fun spell(g: Glyph, w: GlyphWord = word(g)): GlyphCard {
         val alike = Glyphs.alike(g).shuffled(rnd)
         val wrong = (alike + others(g)).distinct().filter { o -> o.sign !in w.signs && Glyphs.words.none { it.text == w.text.replace(g.sign, o.sign) } }
         return GlyphCard.Spell(g, w, (wrong.take(3) + g).shuffled(rnd))
     }
-    private fun read(g: Glyph, w: GlyphWord = word(g)) = GlyphCard.Read(g, w, (Readings.wrong(g, w, rnd).take(3) + w.kana).shuffled(rnd))
+    fun read(g: Glyph, w: GlyphWord = word(g)) = GlyphCard.Read(g, w, (Readings.wrong(g, w, rnd).take(3) + w.kana).shuffled(rnd))
 }
 
 /** Wrong readings that look right: the sign's other reading, a sound too long or too short, the reading of another sign. */
 object Readings {
-    private const val VOICELESS = "かきくけこさしすせそたちつてとはひふへほ"
-    private const val VOICED = "がぎぐげござじずぜぞだぢづでどばびぶべぼ"
-    private const val P = "はひふへほ"
-    private const val PA = "ぱぴぷぺぽ"
+    // the voiced rows; はひふへほ has two of them, ば and ぱ
+    private val first = Kana.voiced.distinctBy { it.second }
+    private val VOICELESS = first.joinToString("") { it.second }
+    private val VOICED = first.joinToString("") { it.first }
+    private val P = (Kana.voiced - first.toSet()).joinToString("") { it.second }
+    private val PA = (Kana.voiced - first.toSet()).joinToString("") { it.first }
 
-    fun hira(s: String) = s.map { if (it in 'ァ'..'ヶ') it - 0x60 else it }.joinToString("")
-    private fun on(k: Kanji) = k.on.map(::hira)
+    private fun on(k: Kanji) = k.on.map(Kana::hira)
     private fun kun(k: Kanji) = k.kun.map { it.substringBefore('.') }
 
     /** All the readings this writing has in the game: none of them may be called wrong. */

@@ -21,52 +21,30 @@ class KanaTest {
         }
         // tasks by sound must have one answer
         for (a in Alphabet.entries) assertEquals(104, Kana.of(a).map { it.ask }.toSet().size)
-        assertEquals("あいうえお", Kana.nextRow(Alphabet.HIRAGANA, Save(lessons = taken)).joinToString("") { it.text })
+        assertEquals("いますかし", Kana.next(Alphabet.HIRAGANA, Save(lessons = taken), 5).joinToString("") { it.text })
+    }
+
+    /** The signs go by the words they make: every sign once, a voiced one after its plain one, twins apart — and new words to read all the time. */
+    @Test fun order() {
+        val base = "がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ" zip "かきくけこさしすせそたちつてとはひふへほはひふへほ"
+        for (a in Alphabet.entries) {
+            val l = Kana.order.getValue(a); assertEquals(Kana.of(a).toSet(), l.toSet()); assertEquals(104, l.size)
+            fun at(c: Char) = l.indexOfFirst { it.text == "${if (a == Alphabet.HIRAGANA) c else c + 0x60}" }
+            for ((v, p) in base) assertTrue("$v before $p", at(v) > at(p))
+            for ((i, x) in l.withIndex()) if (x.kind != KanaKind.SMALL) for (y in l.subList(maxOf(0, i - 2), i)) assertFalse("${x.text} next to ${y.text}", y.text in Kana.alike(x) && !(x.kind == KanaKind.VOICED && y.kind == KanaKind.PLAIN && (x.text[0] - y.text[0]) in 1..2))
+        }
+        fun words(l: List<Sign>) = Save(signs = l.associate { it.text to WordState() }).let { s -> Words.n5.count { it.kana.length > 1 && Kana.readable(it.kana, s) } }
+        val l = Kana.order.getValue(Alphabet.HIRAGANA); val rows = Kana.of(Alphabet.HIRAGANA)
+        println("Слов можно прочитать: " + listOf(5, 10, 15, 20, 25, 30, 40, 50, 60, 71).joinToString { "$it — ${words(l.take(it))} (рядами ${words(rows.take(it))})" })
+        assertTrue(words(l.take(5)) >= 5); assertTrue(words(l.take(25)) > 150); for (n in listOf(15, 20, 25, 30, 40, 50)) assertTrue("$n", words(l.take(n)) > words(rows.take(n)))
+        println("Знакомство: " + l.take(71).mapIndexed { i, x -> "${x.text} ${Kana.example(x, Save(signs = l.take(i).associate { it.text to WordState() }))?.kana}" })
+        println("Знакомство: " + Kana.order.getValue(Alphabet.KATAKANA).let { k -> k.take(71).mapIndexed { i, x -> "${x.text} ${Kana.example(x, Save(signs = (l + k.take(i)).associate { it.text to WordState() }))?.kana}" } })
     }
 
     @Test fun readable() {
         val s = Save(signs = "ねこみずかつやきょがう".associate { "$it" to WordState() })
         assertTrue(Kana.readable("ねこ", s)); assertFalse(Kana.readable("いぬ", s)); assertTrue("っ — with つ", Kana.readable("がっこう", s))
-        assertTrue(Kana.readable("きゃ", s)); assertFalse(Kana.readable("コーヒー", s))
-    }
-
-    private fun play(r: KanaRound, now: Long, right: () -> Boolean): Int {
-        var n = 0; var guard = 0
-        while (r.card != null) {
-            val c = r.card!!
-            if (c is SignCard.Choice) { assertEquals(4, c.options.map { it.sound }.toSet().size); assertTrue(c.sign in c.options) }
-            if (r.needsAnswer) { r.answer(right(), now); n++ }
-            r.next(); assertTrue(guard++ < 300)
-        }
-        return n
-    }
-
-    @Test fun firstRow() {
-        val r = KanaRound(Alphabet.HIRAGANA, Save(lessons = taken), 0, Random(1))
-        assertTrue(r.card is SignCard.Meet)
-        assertEquals("each of five is read and written", 10, play(r, 0) { true })
-        assertEquals(10, r.earned); assertEquals(5, r.progress.size)
-        val x = KanaRound(Alphabet.HIRAGANA, Save(lessons = taken), 0, Random(2))
-        var first = true
-        assertEquals("one mistake — one more question, nothing lost", 11, play(x, 0) { !first.also { first = false } })
-        assertEquals(10, x.earned)
-    }
-
-    /** Both alphabets can be gone through, a few rounds a day. */
-    @Test fun wholeCourse() {
-        val rnd = Random(4)
-        var s = Save(lessons = taken)
-        var days = 0
-        while (Kana.all.any { it.text !in s.signs }) {
-            for (k in 0 until 4) for (a in Alphabet.entries) {
-                val now = days * 86_400_000L + k * 20 * 60_000L
-                val r = KanaRound(a, s, now, rnd)
-                play(r, now) { rnd.nextInt(10) > 0 }
-                s = s.copy(signs = r.progress)
-            }
-            assertTrue("never ends", days++ < 60)
-        }
-        println("Обе азбуки со всеми сочетаниями — за $days дней по 4 подхода")
+        assertFalse("きゃ is a sign of its own", Kana.readable("きゃ", s)); assertTrue(Kana.readable("きゃ", s.copy(signs = s.signs + ("きゃ" to WordState())))); assertFalse(Kana.readable("コーヒー", s))
     }
 
     // ---------------------------------------------------------------- the handwriting
@@ -101,6 +79,10 @@ class KanaTest {
         }
         println("Своя рука: черт принято ${ok * 1000 / n / 10f}%, знаков с первого раза ${clean * 1000 / signs / 10f}%; чаще всего мимо: ${bad.entries.sortedByDescending { it.value }.take(6)}")
         assertTrue("$ok of $n", ok >= n * .985)
+        // a careless hand — half as sloppy again, on the plain kana; the player asked not to be strict with it
+        val hurried = Random(6); var taken = 0; var drawn = 0
+        for (x in Shapes.all.values) if (x.sign < '一') repeat(12) { near(x.strokes, hurried, 1.7f).forEachIndexed { i, h -> drawn++; if (Judge.stroke(h, x.sign, i) == null) taken++ } }
+        println("Небрежная рука: черт принято ${taken * 1000 / drawn / 10f}%")
         for (s in Shapes.all.values) s.strokes.forEachIndexed { i, x -> assertNull("${s.sign} $i", Judge.stroke(x, s.sign, i)) }
     }
 
@@ -119,7 +101,15 @@ class KanaTest {
             if (Judge.far(Line(o.strokes[j]), Line(s.strokes[i])) > .2f) { anys++; if (Judge.stroke(near(o.strokes, r, 1f)[j], s.sign, i) == null) any++ }
             if (Judge.stroke(List(12) { Pt(r.nextFloat(), r.nextFloat()) }, s.sign, i) == null) mess++
         }
-        println("Не та черта прошла: задом наперёд $back из $backs, не по порядку $order из $orders, чужая $any из $anys, каракули $mess; $soft")
+        var early = 0; var seen = 0; val kind = HashMap<Remark?, Int>()
+        for (s in Shapes.all.values) repeat(4) {
+            val h = near(s.strokes, r, 1f)
+            for (i in h.indices) for (j in i + 1 until h.size) if (Judge.far(Line(s.strokes[j]), Line(s.strokes[i])) > .2f) { seen++; if (Judge.stroke(h[j], s.sign, i) == Remark.ORDER) early++ }
+            val o = Shapes.all.values.random(r); val x = near(o.strokes, r, 1f).random(r); kind.merge(Judge.stroke(x, s.sign, h.indices.random(r)), 1, Int::plus)
+        }
+        println("Черта из этого же знака, но раньше времени: узнана в ${early * 1000L / seen / 10f}% случаев; чужая черта — $kind")
+        assertTrue(early > seen * .95)
+        println("Не та черта прошла: задом наперёд $back из $backs, не по порядку $order из $orders, чужая $any из $anys, каракули $mess")
         assertTrue(back <= backs * .02); assertTrue(order <= orders * .03); assertTrue(any <= anys * .05); assertEquals(0, mess)
     }
 
@@ -137,18 +127,31 @@ class KanaTest {
         assertNotNull("ろ for る", Judge.stroke(Shapes.of('ろ')!!.strokes[0], 'る', 0)); assertNotNull("ぬ for め", Judge.stroke(Shapes.of('ぬ')!!.strokes[1], 'め', 1))
     }
 
+    /** From memory: a slip takes a life and gives the line; over the grey sign nothing is counted. */
     @Test fun writingStrokeByStroke() {
         val a = Shapes.of('あ')!!.strokes
-        var w = Writing('あ')
+        var w = Writing.test('あ'); assertEquals(3, w.left)
         for (s in a) w = w.draw(s)
-        assertTrue(w.over); assertEquals(Grade.FINE, w.grade); assertSame("the sign is done", w, w.draw(a[0]))
-        w = Writing('あ').draw(a[2]).draw(a[0])
-        assertEquals(1, w.passed); assertNull("the remark goes with the right stroke", w.remark); w = w.draw(a[1]).draw(a[2]); assertEquals(Grade.FAIR, w.grade)
-        assertSame("a touch is not a stroke", w, w.draw(listOf(Pt(.5f, .5f))))
-        w = Writing('あ'); repeat(Writing.TRIES) { assertFalse(w.show); w = w.draw(a[2]) }
-        assertTrue("now it is shown", w.show); assertEquals(Grade.WRONG, w.grade); assertEquals(0, w.passed)
-        w = w.draw(a[0]); assertFalse(w.show); assertEquals(1, w.passed); assertEquals("a shown stroke is not remembered", Grade.WRONG, w.draw(a[1]).draw(a[2]).grade)
-        w = Writing('あ'); repeat(Writing.TRIES * 2 + 1) { w = w.draw(a[2]) }
-        assertEquals("nobody gets stuck", 1, w.passed)
+        assertTrue(w.over && w.done && !w.failed); assertEquals(0, w.slips); assertSame("the sign is done", w, w.draw(a[0]))
+        val bad = listOf(Pt(.1f, .9f), Pt(.9f, .9f), Pt(.9f, .1f)); assertEquals(Remark.WRONG, Judge.stroke(bad, 'あ', 0))
+        w = Writing.test('あ').draw(bad); assertEquals(2, w.left); assertTrue("the line is given", w.show); assertNotNull(w.remark)
+        w = w.draw(a[0]); assertEquals(1, w.passed); assertNull("the remark goes with the right stroke", w.remark); assertFalse("the next one — from memory again", w.show)
+        w = w.draw(a[1]).draw(a[2]); assertTrue(w.done); assertEquals(1, w.slips)
+        val touched = Writing.test('あ'); assertSame("a touch is not a stroke", touched, touched.draw(listOf(Pt(.5f, .5f))))
+        w = Writing.test('あ').draw(bad).draw(bad).draw(bad); assertTrue("no lives left", w.failed && w.over && !w.done); assertSame(w, w.draw(a[0]))
+        w = Writing.test('あ').hint(); assertTrue("a life for the line", w.show); assertEquals(2, w.left); assertSame("it lies there already", w, w.hint())
+        val si = Shapes.of('し')!!.strokes
+        w = Writing.test('し').draw(si[0].reversed()).draw(si[0].reversed()); assertEquals(1, w.left); assertFalse("it would be the whole sign", w.show); assertTrue(w.draw(si[0]).done); assertTrue(Writing.test('し').hint().failed)
+        w = Writing('あ'); repeat(Writing.PATIENCE + 1) { w = w.draw(a[2]) }
+        assertEquals("nobody gets stuck over the model", 1, w.passed); assertFalse(w.failed)
+        // a right stroke that comes too early costs nothing, however many times
+        w = Writing.test('あ'); repeat(4) { w = w.draw(a[2]); assertEquals(Remark.ORDER, w.remark); assertTrue(w.free) }
+        assertEquals("as if it hadn't been drawn", 3, w.left); assertFalse(w.show); assertEquals(0, w.passed)
+        for (x in a) w = w.draw(x); assertTrue(w.done && !w.free); assertEquals("and the sign is learnt at once", 0, w.slips)
+        // from the wrong end, in another place: the first time — only a word about it, the second — a life
+        w = Writing.test('あ').draw(a[0].reversed()); assertEquals(Remark.BACKWARDS, w.remark); assertEquals(3, w.left); assertTrue(w.free); assertFalse(w.show)
+        assertEquals("told once", 2, w.draw(a[0].reversed()).left); w = w.draw(a[0]); assertEquals(1, w.passed); assertFalse("the next stroke — from the beginning", w.warned)
+        val low = a[0].map { Pt(it.x, it.y + .45f) }; w = Writing.test('あ').draw(low); assertEquals(Remark.ASIDE, w.remark); assertEquals(3, w.left); assertEquals(2, w.draw(low).left)
+        for (n in 1..14) assertTrue(angr.yaponskiyfarmer.core.game.Balance.lives(n) in 2..5)
     }
 }

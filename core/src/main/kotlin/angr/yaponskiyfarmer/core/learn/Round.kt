@@ -5,132 +5,212 @@ import angr.yaponskiyfarmer.core.game.Save
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
-/** What the player knows about a word: [level] 1…5, [due] — when to repeat (ms since 1970). No entry — not met yet. */
+/**
+ * What the player knows about a sign, a word, a kanji or a sentence: [level] 1…4, the fourth — learnt. No entry — not met yet.
+ * [due] — when the level was reached (ms since 1970); nobody reads it so far, it is for the repetition by time that comes later.
+ */
 @Serializable
-data class WordState(val level: Int = 1, val due: Long = 0)
+data class WordState(val level: Int = 1, val due: Long = 0) { val learnt: Boolean get() = level >= Balance.LEARNT }
 
+/** One card of a round. [key] — whose progress it moves, among those of the [strand]. */
 sealed interface Card {
-    val word: Word
-    /** Meeting a new word. */
-    class Intro(override val word: Word) : Card
-    /** Four answers: kiriji → Russian, or the other way round. */
-    class Choice(override val word: Word, val toRussian: Boolean, val options: List<Word>) : Card
-    /** Put the word together from syllables; there are two extra ones. */
-    class Build(override val word: Word, val tiles: List<String>) : Card
+    val strand: Strand
+    val key: String
+    /** Something to look at or to try: no answer is wanted. */
+    val look: Boolean get() = false
 }
 
-/** What goes into the rounds: the decks that are switched on and the words remembered in the reader. */
+sealed interface WordCard : Card {
+    val word: Word
+    override val strand: Strand get() = Strand.WORDS
+    override val key: String get() = word.id
+    /** Meeting a new word. */
+    class Intro(override val word: Word) : WordCard { override val look get() = true }
+    /** Four answers: kiriji → Russian, or the other way round. */
+    class Choice(override val word: Word, val toRussian: Boolean, val options: List<Word>) : WordCard
+    /** Put the word together from its letters, picked out of others (Balance.tiles). */
+    class Build(override val word: Word, val tiles: List<String>) : WordCard
+}
+
+/** The words that may come: the decks that are switched on and the words remembered in the reader. */
 object Study {
     fun pool(s: Save): List<Word> = Words.decks.flatMap { d ->
         if (d.exam) { if (d.id in s.off) d.words.filter { it.id in s.wanted } else d.words } else d.words.filter { it.id in s.wanted || it.id in s.words }
     }
-    /** Is there anything new to learn, and is the head not too full of half-learnt words? */
-    fun room(s: Save): Boolean = pool(s).let { p -> p.any { it.id !in s.words } && p.count { (s.words[it.id]?.level ?: 9) <= 1 } < Balance.SHAKY_MAX }
-    fun round(s: Save, now: Long, rnd: Random = Random.Default) = Round(pool(s), s.words, now, rnd, wanted = s.wanted, others = Words.n5)
+
+    /** The new words, only those written with the letters learnt and not waiting for a lesson: first what was asked for, then what a sentence is waiting for, then as they stand in the decks. */
+    fun fresh(s: Save, n: Int): List<Word> {
+        val phrases = Phrases.wait(s)
+        fun rank(w: Word) = s.wanted.indexOf(w.id).let { if (it >= 0) it else if (w.id in phrases) 100_000 else 200_000 }
+        return pool(s).filter { it.id !in s.words && Kana.written(it.kana, s) && Gates.shut(it, s) == null }.sortedBy(::rank).take(n)
+    }
+    /** The words that could come already, if not for a lesson. */
+    fun waiting(s: Save): List<Word> = pool(s).filter { it.id !in s.words && Kana.written(it.kana, s) && Gates.shut(it, s) != null }
+}
+
+/** Makes the cards about words. */
+class WordDealer(private val rnd: Random, /** where the wrong answers come from */ private val others: List<Word> = Words.n5, /** is it written with the letters learnt? Such go first */ private val written: (String) -> Boolean = { true }) {
+    /** The higher the level, the harder the question: to recognise, to recall, to put together. */
+    fun ask(w: Word, level: Int): WordCard = if (level <= 1) choice(w, true) else if (level == 2 || !w.buildable) choice(w, false) else build(w)
+
+    /** The wrong answers come from the same theme first: «река» next to «гора», not to «вчера». */
+    fun choice(w: Word, toRussian: Boolean): WordCard {
+        val wrong = others.filter { it.id != w.id && it.ru != w.ru && it.kiriji != w.kiriji }.shuffled(rnd).distinctBy { it.kiriji }.sortedBy { (if (toRussian || written(it.kana)) 0 else 2) + (if (it.theme == w.theme) 0 else 1) }
+        return WordCard.Choice(w, toRussian, (wrong.take(3) + w).shuffled(rnd))
+    }
+
+    /** The extra letters: known ones, better those that sound alike. */
+    fun build(w: Word): WordCard {
+        val own = w.letters.map(Kiriji::of)
+        val extra = others.flatMap { it.letters }.distinct().filter { it !in w.letters && it != "ー" && it != "っ" && it != "ッ" && (it[0] >= 'ァ') == (w.kana[0] >= 'ァ') }.shuffled(rnd)
+            .sortedByDescending { x -> (if (written(x)) 10 else 0) + Kiriji.of(x).let { s -> own.filter { it.isNotEmpty() && s.isNotEmpty() }.maxOf { t -> (if (s.first() == t.first()) 2 else 0) + if (s.last() == t.last()) 1 else 0 } } }
+        return WordCard.Build(w, (w.letters + extra.take(Balance.tiles(w.letters.size) - w.letters.size)).shuffled(rnd))
+    }
 }
 
 /**
- * One round of cards: words that are due, new words (met, then asked twice), and — if there is room — words ahead of time.
- * A mistake takes nothing away: the card just comes back at the end of the round.
+ * One round: [size] cards about signs, words, kanji and sentences of the [subjects], all mixed. Each next card is chosen when the one before is over.
+ * What is not learnt yet is in play (Course.play) and comes again and again until it is; there is a limit to how many things are in play at once,
+ * and a new one enters when there is room. Nothing waits for its time.
  */
-class Round(
-    private val deck: List<Word>, known: Map<String, WordState>, now: Long, private val rnd: Random = Random.Default,
-    size: Int = Balance.ROUND,
-    /** new words that go first (asked for in the reader) */ wanted: List<String> = emptyList(),
-    /** where the wrong answers come from */ private val others: List<Word> = deck,
-) {
-    private enum class Kind { INTRO, NEW_FIRST, NEW_SECOND, DUE, EARLY, RETRY }
-    private class Step(val card: Card, val kind: Kind)
+class Round(private var s: Save, val subjects: List<Strand>, private val rnd: Random = Random.Default, val size: Int = s.cards) {
+    private val sign = SignDealer(rnd) { it.text in s.signs }
+    private val word = WordDealer(rnd) { Kana.written(it, s) }
+    private val glyph = GlyphDealer(rnd) { it in s.kanji }
+    private val phrase = PhraseDealer(rnd)
 
-    private val queue = ArrayDeque<Step>()
-    private val states = HashMap(known)
+    /** When each thing was on the table last, by the number of the card. */
+    private val seen = HashMap<String, Int>()
+    /** The kanji already asked what they mean or how they are read: the next time they are written. */
+    private val quizzed = HashSet<String>()
+    private var quiz = false
+    /** Whose turn it is: every kind gains by its share (Course.shares) at each card and pays a whole one when it comes. */
+    private val credit = Kin.entries.associateWith { rnd.nextFloat() }.toMutableMap()   // a round begins at any place of the pattern: on the whole the shares come out right
     private var answered = false
+    /** What has to come right after this card. */
+    private var then: Card? = null
 
-    /** The words' progress after the answers so far. */
-    val progress: Map<String, WordState> get() = HashMap(states)
     var done = 0; private set
     var earned = 0; private set
+    /** What was met in this round… */
+    val newSigns = ArrayList<Sign>()
     val newWords = ArrayList<Word>()
-    val card: Card? get() = queue.firstOrNull()?.card
-    val left: Int get() = queue.size
+    val newGlyphs = ArrayList<Glyph>()
+    val newPhrases = ArrayList<Phrase>()
+    /** …and how many things were learnt for good. */
+    var learnt = 0; private set
+    var card: Card? = null; private set
+    val needsAnswer: Boolean get() = card?.look == false
 
     init {
-        val met = deck.filter { it.id in known }
-        val due = met.filter { known.getValue(it.id).due <= now }.sortedBy { known.getValue(it.id).due }
-        val fresh = deck.filter { it.id !in known }.sortedBy { w -> wanted.indexOf(w.id).let { if (it < 0) Int.MAX_VALUE else it } }
-        val shaky = met.count { known.getValue(it.id).level <= 1 }
-        val room = if (fresh.isEmpty()) 0 else (Balance.SHAKY_MAX - shaky).coerceAtLeast(0)   // too many half-learnt words — no new ones
-        val dueNow = due.take(if (room > 0) size - 2 else size)
-        val news = fresh.take(minOf(Balance.NEW_PER_ROUND, (size - dueNow.size) / 2, room))
-        val early = (met - due.toSet()).sortedBy { known.getValue(it.id).due }.take(size - dueNow.size - news.size * 2)
-
-        for (pair in news.chunked(2)) {
-            pair.forEach { queue += Step(Card.Intro(it), Kind.INTRO) }
-            pair.shuffled(rnd).forEach { queue += Step(choice(it, true), Kind.NEW_FIRST) }
-        }
-        val old = dueNow.map { Step(ask(it), Kind.DUE) } + early.map { Step(ask(it), Kind.EARLY) }
-        queue += old.shuffled(rnd)
-        news.shuffled(rnd).forEach { queue += Step(choice(it, false), Kind.NEW_SECOND) }
+        // the round before was over (or left) right between showing and tracing: that comes first
+        subjects.filter { it.alphabet != null || it == Strand.KANJI }.firstNotNullOfOrNull { k -> Course.play(k, s).entries.firstOrNull { it.value.level <= Ladder.SHOWN }?.let { k to it.key } }?.let { (k, key) -> then = ask(k, key, Ladder.SHOWN) }
+        card = pick()
     }
 
-    /** The answer to the current question (once per card). Returns the kotodama earned. */
-    fun answer(right: Boolean, now: Long): Int {
-        val step = queue.first()
-        check(step.card !is Card.Intro && !answered)
+    // ---------------------------------------------------------------- which card is next
+
+    private fun id(k: Strand, key: String) = "$k $key"
+    private class Way(val weight: Float, val make: () -> Card)
+
+    private fun pick(): Card? {
+        if (done >= size) return null
+        val shares = Course.shares(s, subjects)
+        val ways = shares.keys.associateWith { ways(it) }
+        val can = shares.keys.filter { shares.getValue(it) > 0 && ways.getValue(it).isNotEmpty() }
+        val sum = can.sumOf { shares.getValue(it).toDouble() }.toFloat()
+        for (k in can) credit[k] = credit.getValue(k) + shares.getValue(k) / sum
+        then?.let { then = null; pay(Kin.of(it.strand)); return it }
+        can.maxByOrNull { credit.getValue(it) + rnd.nextFloat() * .2f }?.let { pay(it); return draw(ways.getValue(it)) }
+        // nothing the rule asks for is ready: then what was on the table a moment ago, then — whatever there is
+        val asked = shares.keys.filter { shares.getValue(it) > 0 }
+        return early(asked) ?: asked.flatMap { it.strands.toList() }.filter { it in subjects && Course.room(it, s) > 0 }.firstNotNullOfOrNull { Course.fresh(it, s, subjects) } ?: ways.values.flatten().ifEmpty { null }?.let { draw(it) } ?: early(shares.keys)
+    }
+    private fun pay(k: Kin) { credit[k] = credit.getValue(k) - 1 }
+
+    /** What may come of this kind now: the longer a thing was away, the likelier it is. */
+    private fun ways(kin: Kin): List<Way> = kin.strands.filter { it in subjects }.flatMap { k ->
+        val play = Course.play(k, s)
+        val out = play.filter { (key, _) -> ago(k, key) > BETWEEN }.map { (key, w) -> Way(ago(k, key).toFloat()) { ask(k, key, w.level) } }
+        // on the last card a sign isn't shown: it has to be traced at once
+        val new = if (Course.room(k, s) > 0 && (done < size - 1 || kin == Kin.WORDS || kin == Kin.PHRASES)) Course.fresh(k, s, subjects) else null
+        // while there is room, every second card brings a new one: so the play fills up as far as the player allows
+        if (new == null) out else out + Way(out.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)) { new }
+    }
+    private fun ago(k: Strand, key: String) = seen[id(k, key)]?.let { done - it } ?: (BETWEEN + 3)
+    private fun early(kins: Collection<Kin>): Card? = kins.flatMap { it.strands.toList() }.filter { it in subjects }.flatMap { k -> Course.play(k, s).map { (key, w) -> Triple(k, key, w.level) } }.maxByOrNull { ago(it.first, it.second) }?.let { ask(it.first, it.second, it.third) }
+    private fun draw(ways: List<Way>): Card {
+        var x = rnd.nextFloat() * ways.sumOf { it.weight.toDouble() }.toFloat()
+        for (w in ways) { x -= w.weight; if (x < 0) return w.make() }
+        return ways.last().make()
+    }
+
+    private fun ask(k: Strand, key: String, level: Int): Card = when (k) {
+        Strand.WORDS -> word.ask(Words.byId.getValue(key), level)
+        Strand.KANJI -> Glyphs.byText.getValue(key).let { g -> quiz = level > Ladder.SHOWN && key !in quizzed; if (level <= Ladder.SHOWN) GlyphCard.Trace(g) else if (quiz) glyph.quiz(g) else glyph.write(g) }
+        Strand.HIRAGANA, Strand.KATAKANA -> sign.ask(Kana.byText.getValue(key), level)
+        else -> phrase.ask(Phrases.byId.getValue(key), level)
+    }
+
+    // ---------------------------------------------------------------- the answers
+
+    private fun states(k: Strand) = when (k) { Strand.HIRAGANA, Strand.KATAKANA -> s.signs; Strand.WORDS -> s.words; Strand.KANJI -> s.kanji; else -> s.phrases }
+    private fun level(c: Card) = states(c.strand)[c.key]?.level ?: 0
+    private fun set(c: Card, level: Int, now: Long) {
+        val was = level(c); if (level == was) return
+        val m = states(c.strand) + (c.key to WordState(level, now))
+        s = when (c.strand) { Strand.HIRAGANA, Strand.KATAKANA -> s.copy(signs = m); Strand.WORDS -> s.copy(words = m); Strand.KANJI -> s.copy(kanji = m); else -> s.copy(phrases = m) }
+        if (level >= Balance.LEARNT) learnt++
+    }
+    private fun earn(n: Int): Int { earned += n; return n }
+
+    /**
+     * The answer to the current question (once per card). [slips] — the lives lost while writing; with [right] = false none is left.
+     * Returns the petals earned.
+     */
+    fun answer(right: Boolean, now: Long, slips: Int = 0): Int {
+        val c = card!!; val was = level(c)
+        check(!c.look && !answered)
         answered = true
-        val id = step.card.word.id
-        val old = states[id]
-        when (step.kind) {
-            Kind.NEW_SECOND -> { states[id] = WordState(1, if (right) now + Balance.repeatAfter(1) else now); newWords += step.card.word }
-            Kind.DUE -> {
-                val level = ((old?.level ?: 1) + if (right) 1 else -1).coerceIn(1, Balance.LEVEL_MAX)
-                states[id] = WordState(level, now + if (right) Balance.repeatAfter(level) else Balance.repeatAfter(1))
+        return when (c) {
+            is SignCard.Write, is GlyphCard.Write -> {
+                quizzed -= c.key
+                val level = Ladder.after(was, right, slips); set(c, level, now)
+                if (level == Ladder.SHOWN) then = if (c is SignCard) SignCard.Trace(c.sign) else GlyphCard.Trace((c as GlyphCard).glyph)   // «всё, обводим»
+                if (right) earn((if (c is GlyphCard) Balance.KOTO_WRITE_KANJI else Balance.KOTO_WRITE) * Balance.prize(slips) / 100) else 0
             }
-            Kind.EARLY -> if (!right && old != null) states[id] = old.copy(due = now)
-            Kind.INTRO, Kind.NEW_FIRST, Kind.RETRY -> {}
+            // what a kanji means and how it is read moves no level: the writing does
+            is GlyphCard -> { if (right) quizzed += c.key; if (right) earn(Balance.KOTO_ANSWER) else 0 }
+            // words, sentences and pairs of kana: up or down by one
+            else -> { set(c, (was + if (right) 1 else -1).coerceIn(1, Balance.LEARNT), now); if (right) earn(Balance.KOTO_ANSWER) else 0 }
         }
-        if (!right) {
-            queue += Step(remake(step.card), Kind.RETRY)
-            return 0
-        }
-        val gain = if (step.kind == Kind.DUE) Balance.KOTO_DUE else Balance.KOTO_ANSWER
-        earned += gain
-        return gain
     }
 
-    /** On to the next card; false — the round is over. */
-    fun next(): Boolean {
-        check(answered || card is Card.Intro)
-        queue.removeFirst()
+    /** On to the next card. What was only shown or traced goes up here: it can't be done wrong. Returns the petals earned. */
+    fun next(now: Long): Int {
+        val c = card!!
+        check(answered || c.look)
+        var gain = 0
+        if (c.look) {
+            if (level(c) == 0) {
+                set(c, 1, now)
+                when (c) { is SignCard -> newSigns += c.sign; is WordCard -> newWords += c.word; is GlyphCard -> newGlyphs += c.glyph; is PhraseCard -> { newPhrases += c.phrase; s = s.copy(wanted = (c.phrase.words.map { it.id } + s.wanted).distinct()) } }
+                if (c is SignCard.Meet) { gain = Balance.KOTO_MEET; if (c.sign.writable) then = SignCard.Trace(c.sign) }
+                if (c is GlyphCard.Meet) { gain = Balance.KOTO_MEET; then = GlyphCard.Trace(c.glyph) }
+            } else { if (level(c) == Ladder.SHOWN) set(c, Ladder.TRACED, now); gain = Balance.KOTO_TRACE }
+        }
+        seen[id(c.strand, c.key)] = done
         done++
         answered = false
-        return queue.isNotEmpty()
+        card = pick()
+        return earn(gain)
     }
 
-    private fun ask(w: Word): Card {
-        val level = states[w.id]?.level ?: 1
-        return when {
-            level >= 2 && w.buildable && rnd.nextBoolean() -> build(w)
-            level >= 2 -> choice(w, rnd.nextInt(3) == 0)
-            else -> choice(w, rnd.nextBoolean())
-        }
-    }
+    /** The answers so far — in the save. */
+    fun into(to: Save): Save = to.copy(signs = s.signs, words = s.words, kanji = s.kanji, phrases = s.phrases, wanted = s.wanted.filter { it !in s.words })
 
-    private fun remake(c: Card): Card = when (c) {
-        is Card.Choice -> choice(c.word, c.toRussian)
-        is Card.Build -> build(c.word)
-        is Card.Intro -> c
-    }
-
-    /** The wrong answers come from the same theme first: «река» next to «гора», not to «вчера». */
-    private fun choice(w: Word, toRussian: Boolean): Card {
-        val wrong = others.filter { it.id != w.id && it.ru != w.ru && it.kiriji != w.kiriji }.shuffled(rnd).distinctBy { it.kiriji }.sortedBy { it.theme != w.theme }
-        return Card.Choice(w, toRussian, (wrong.take(3) + w).shuffled(rnd))
-    }
-
-    private fun build(w: Word): Card {
-        val extra = others.flatMap { it.syllables }.distinct().filter { it !in w.syllables }.shuffled(rnd)
-            .sortedByDescending { s -> w.syllables.maxOf { t -> (if (s.first() == t.first()) 2 else 0) + if (s.last() == t.last()) 1 else 0 } }
-        return Card.Build(w, (w.syllables + extra.take(2)).shuffled(rnd))
+    private companion object {
+        /** Cards between two questions about the same thing. */
+        const val BETWEEN = 2
     }
 }

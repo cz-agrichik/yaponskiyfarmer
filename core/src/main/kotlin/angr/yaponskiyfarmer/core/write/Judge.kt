@@ -8,11 +8,14 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 
-/** Why a stroke is not taken. The words are the app's (Texts.kt). */
+/** Why a stroke is not taken. The words are the app's (Texts.kt). What it costs — Writing.draw. */
 enum class Remark {
-    /** Another stroke of the same sign: its turn hasn't come (or is over). */
+    /** A stroke of this sign, drawn well, but its turn hasn't come yet. */
     ORDER,
+    /** The right stroke from the wrong end. */
     BACKWARDS,
+    /** The right stroke in another place. */
+    ASIDE,
     /** Two strokes without lifting the finger. */
     JOINED,
     /** It began well and stopped halfway. */
@@ -25,28 +28,27 @@ enum class Remark {
  * no trained model. A shaky hand, a stroke a little aside or a little longer is fine; another stroke, another order or direction is not.
  */
 object Judge {
-    /** Strokes some people write the other way round: ヒ's upper one. */
-    private val eitherWay = setOf('ヒ' to 0, 'ビ' to 0, 'ピ' to 0)
-
     /** null — it is the right one. */
     fun stroke(drawn: Stroke, sign: Char, index: Int): Remark? {
-        val all = Shapes.of(sign)!!.strokes
+        val shape = Shapes.of(sign)!!; val all = shape.strokes
         val got = Line(drawn); val want = Line(all[index])
         val cost = far(got, want)
         val back = far(Line(drawn.reversed()), want)
         // twin strokes (the two bars of き, the marks ゛) differ only by place: the one drawn plainly where the other belongs is the other
         val twin = (index + 1 until all.size).any { val t = Line(all[it]); apart(got, t) < apart(got, want) * TWIN && far(got, t) <= LIMIT }
         if (cost <= LIMIT && cost <= back * 1.15f) return if (twin && apart(got, want) > TWIN_FROM) Remark.ORDER else null
-        if (back <= LIMIT) return if ((sign to index) in eitherWay) null else Remark.BACKWARDS
+        // one of the strokes to come, and rather it than this one from the wrong end
+        val later = (index + 1 until all.size).minOfOrNull { far(got, Line(all[it])) }
+        if (later != null && later <= LIMIT * .9f && later < back) return Remark.ORDER
+        if (back <= LIMIT) return if (index in shape.eitherWay) null else Remark.BACKWARDS
         val next = all.getOrNull(index + 1)
         if (next != null && far(got, Line(all[index] + next)) < min(LIMIT, cost)) return Remark.JOINED
         if (got.length < want.length * .72f && got.length > want.length * .2f && far(got, Line(Line.begin(all[index], got.length / want.length))) < LIMIT * .8f) return Remark.SHORT
-        val other = all.indices.filter { it != index }.minOfOrNull { far(got, Line(all[it])) }
-        return if (other != null && other < LIMIT * .8f) Remark.ORDER else Remark.WRONG
+        return if (far(got, want, place = false) <= LIMIT * SAME) Remark.ASIDE else Remark.WRONG
     }
 
-    /** 0 — the same stroke in the same place, about .1 — a careless hand, over LIMIT — something else. */
-    fun far(a: Line, b: Line): Float {
+    /** 0 — the same stroke in the same place, about .1 — a careless hand, over LIMIT — something else. [place] = false — wherever it lies. */
+    fun far(a: Line, b: Line, place: Boolean = true): Float {
         var shape = 0f; var turn = 0f
         for (k in 0 until Line.N) {
             shape += hypot((a.x[k] - a.cx) - (b.x[k] - b.cx), (a.y[k] - a.cy) - (b.y[k] - b.cy))
@@ -54,17 +56,19 @@ object Judge {
         }
         // on a short dash the direction trembles and the length says little
         val weight = (max(a.length, b.length) / .3f).coerceIn(.35f, 1f)
-        val place = (apart(a, b) - FREE).coerceAtLeast(0f)
-        return shape / Line.N * .8f + place * .55f + turn / Line.N * .42f * weight + abs(ln(max(a.length, .02f) / max(b.length, .02f))).coerceAtMost(2f) * .07f * weight
+        val aside = if (place) (apart(a, b) - FREE).coerceAtLeast(0f) else 0f
+        return shape / Line.N * .8f + aside * .55f + turn / Line.N * .42f * weight + abs(ln(max(a.length, .02f) / max(b.length, .02f))).coerceAtMost(2f) * .07f * weight
     }
 
     private fun apart(a: Line, b: Line) = hypot(a.cx - b.cx, a.cy - b.cy)
 
     /** The stroke may lie this far from its place for nothing: on empty paper nobody knows where to begin. */
-    private const val FREE = .05f
-    const val LIMIT = .16f
+    private const val FREE = .065f
+    const val LIMIT = .185f
+    /** How like the model a stroke has to be to be called the same one in another place. */
+    private const val SAME = .6f
     private const val TWIN = .4f
-    private const val TWIN_FROM = .08f
+    private const val TWIN_FROM = .095f
 }
 
 /** A stroke cut into N equal steps, with its middle, length and the direction at each step. */

@@ -170,6 +170,8 @@ object Village {
 
     // on the near side: over the road it would be behind the panels of the screen
     const val LIBRARY_U = 8.25f
+    private const val SHRINE_U = 8.35f
+    private const val SHRINE_V = 3.0f
     const val LIBRARY_V = 8.45f
     private const val LIBRARY_L = 1.9
     private const val LIBRARY_W = 1.2
@@ -296,6 +298,7 @@ object Village {
         stand(Art.sakura, SCHOOL_U + .35f, -6.2f, scale = .8f, sway = true)
         stand(neighbours, 7.6f, -6.2f, 1.3f); stand(neighbours, -10.3f, -5.6f, 1.3f)
         stand(scarecrow, 2.5f, -5.2f, sway = true)
+        stand(Art.shrine, SHRINE_U, SHRINE_V, .5f); stand(Art.bicycle, -5.75f, .2f); taken += floatArrayOf(6.7f, 2.6f, 9.2f, 5.4f); taken += floatArrayOf(-5.8f, -.8f, -4.2f, .9f); taken += floatArrayOf(2.6f, 7.4f, 3.8f, 8.6f)
         stand(gate, -3.9f, -10.6f); stand(busStop, -5.2f, -.8f); stand(stone, 7.4f, -.75f)
         stand(tree, -1.9f, 2.2f, sway = true); stand(tree, -2.2f, 5.6f, scale = .9f, sway = true); stand(Art.sakura, -5.4f, 1.9f, scale = .9f, sway = true); stand(Art.bush, -2.1f, .1f); stand(Art.bush, 7.3f, 1.2f, scale = .9f); stand(Art.bush, 2.7f, 7.4f, scale = .8f); stand(Art.sakura, 8.6f, -1.0f + .1f, scale = .85f, sway = true)
 

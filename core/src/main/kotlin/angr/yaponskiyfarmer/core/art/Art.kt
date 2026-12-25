@@ -2,6 +2,7 @@ package angr.yaponskiyfarmer.core.art
 
 import angr.yaponskiyfarmer.core.game.Balance
 import angr.yaponskiyfarmer.core.game.Crop
+import angr.yaponskiyfarmer.core.game.Neighbour
 import kotlin.math.max
 
 /**
@@ -43,11 +44,11 @@ object Art {
         ellipse(0xF5B83D, x, y, 1.3)
     }
 
-    /** Land bought, nothing built: mown, with a peg in each corner. */
+    /** Our land with nothing sown: dug over, with a few holes for the seeds. */
     val bare = sprite {
-        tile(.02f, 0x9CCB6E); tile(.05f, 0xC9E79B)
-        stroke(0xB2D983, 2, "M-14 0h5M4-6h5M6 7h5M-6 9h4")
-        for ((a, b) in listOf(-.36f to -.36f, .36f to -.36f, -.36f to .36f, .36f to .36f)) { val (x, y) = Iso.p(a, b); stroke(0xA9744A, 2.6, "M$x ${y}V${y - 6}"); stroke(0xD79A67, 1.2, "M$x ${y - 1}V${y - 6}") }
+        tile(.03f, 0xC79A6B); tile(.07f, 0xAE8055)
+        for (r in ROWS) poly(0xC79A6B, Iso.p(-.42, r - .09), Iso.p(.42, r - .09), Iso.p(.42, r + .09), Iso.p(-.42, r + .09))
+        for (r in ROWS) for (k in ROWS) { val (x, y) = Iso.p(k, r); ellipse(0x8F6643, x, y, 3, 1.6) }
     }
 
     /** What the crops grow in. */
@@ -60,6 +61,22 @@ object Art {
         },
         Crop.DAIKON to ridges(0xB98A5E, 0x9A6F49, 0xCFA376),
         Crop.STRAWBERRY to ridges(0xA97C58, 0x8A6245, 0xE9D9A0),
+        Crop.SOY to ridges(0xA67A57, 0x855E43, 0xBF9168),
+        // clear running water over gravel, with stones around
+        Crop.WASABI to sprite {
+            tile(.03f, 0x8E9A93); tile(.08f, 0x6F7C78)
+            at(0, 1.2) { tile(.12f, 0x9ADBE6) }
+            ellipses(0xB9C7BE, listOf(floatArrayOf(-16f, 2f, 3.4f, 1.6f), floatArrayOf(-4f, -6f, 3f, 1.4f), floatArrayOf(9f, 6f, 3.6f, 1.7f), floatArrayOf(17f, -1f, 2.8f, 1.3f), floatArrayOf(-3f, 10f, 3f, 1.4f)))
+            stroke(0xDDF6FA, 1.5, "M-24 0q5-3 10 0M-6 3q5-3 10 0M8-7q4-2 8 0M4 12q4-2 8 0")
+            for ((x, y) in listOf(-33 to 0, -18 to 8, 0 to 16, 18 to 8, 33 to 0)) { ellipse(0xA7B2AB, x, y, 3.6, 2.4); ellipse(0xC9D1CB, x - .8, y - .9, 1.8, 1) }
+        },
+        // melons lie on straw
+        Crop.WATERMELON to sprite {
+            tile(.03f, 0xB58B5C); tile(.07f, 0xD9BE82)
+            stroke(0xEAD6A0, 1.6, "M-22 0l8-3M-10-7l8 2M0 7l9-3M10-3l8 3M-8 4l7 3M2-11l6 3M-2 13l7-2")
+            stroke(0xC4A566, 1.4, "M-15 4l7 1M4-4l8-2M12 5l6-2M-3-1l6 2")
+        },
+        Crop.TEA to ridges(0x9C7A58, 0x7E5F45, 0xA88462),
     )
     val paddy get() = bed.getValue(Crop.RICE)
     private fun ridges(soil: Int, furrow: Int, top: Int) = sprite {
@@ -123,12 +140,191 @@ object Art {
                 }
             }
         },
+        // a round bush with three leaves to a stalk, then fuzzy pods — edamame
+        Crop.SOY to List(5) { stage ->
+            val h = floatArrayOf(4f, 8f, 13f, 16f, 17f)[stage]
+            val dark = if (stage == 4) 0x8DB24A else 0x4F9A4C; val light = if (stage == 4) 0xC3D56A else 0x7FC765
+            sprite {
+                everywhere(ROWS) {
+                    at(0, -2) {
+                        val w = 2f + h * .42f
+                        stroke(0x6E9A4A, 1.8, "M0 0V${-h * .8f}M0 ${-h * .3f}L${-w * .7f} ${-h * .55f}M0 ${-h * .3f}L${w * .7f} ${-h * .55f}")
+                        ellipses(dark, listOf(floatArrayOf(-w * .75f, -h * .5f, w * .5f, w * .36f), floatArrayOf(w * .75f, -h * .5f, w * .5f, w * .36f), floatArrayOf(0f, -h * .8f, w * .62f, w * .44f)))
+                        ellipses(light, listOf(floatArrayOf(-w * .6f, -h * .62f, w * .36f, w * .22f), floatArrayOf(w * .5f, -h * .66f, w * .36f, w * .22f), floatArrayOf(-w * .1f, -h * .95f, w * .4f, w * .24f)))
+                        if (stage == 3) for ((x, y) in listOf(-.7f to -.42f, .55f to -.5f, 0f to -.75f)) ellipse(0xF3E6FF, w * x, h * y, 1.6, 1.4)
+                        if (stage == 4) for ((x, y, a) in listOf(Triple(-.8f, -.3f, -1), Triple(.8f, -.34f, 1), Triple(-.1f, -.2f, 1))) at(w * x, h * y) {
+                            stroke(0x6F9A2E, 4.6, "M0-3Q${a * 1.6} 1 ${a * 1.2} 5"); stroke(0xD6E86E, 3, "M0-3Q${a * 1.6} 1 ${a * 1.2} 5"); for ((p, q) in listOf(.4 to -1.4, 1.1 to 1.2, 1.2 to 3.8)) ellipse(0xF2F9B6, a * p, q, .9)
+                        }
+                    }
+                }
+            }
+        },
+        // big round leaves over the water; ripe — white flowers and the green root in sight
+        Crop.WASABI to List(5) { stage ->
+            val h = floatArrayOf(3f, 7f, 11f, 14f, 15f)[stage]
+            sprite {
+                everywhere(ROWS) {
+                    at(0, 0) {
+                        val w = 2.4f + h * .34f
+                        if (stage == 4) { stroke(0x5E8F45, 5.4, "M0 1V-5"); stroke(0xA5CF6B, 3.6, "M0 .6V-5"); stroke(0x5E8F45, .9, "M-1.8-1.4h3.6M-1.8-3.6h3.6") }
+                        stroke(0x8CC97A, 1.5, "M0-3Q${-w * .5f} ${-h * .5f} ${-w} ${-h * .7f}M0-3Q${w * .5f} ${-h * .5f} $w ${-h * .62f}M0-3V${-h}")
+                        for ((x, y, k) in listOf(Triple(-1f, -.72f, 1f), Triple(1f, -.64f, 1f), Triple(0f, -1.05f, 1.1f))) at(w * x, h * y, k) {
+                            val a = w * .72f; val b = w * .5f
+                            fill(0x3F9A55, "M0 ${b}Q${-a * 1.5f} ${b * .5f} ${-a} ${-b * .6f}Q${-a * .4f} ${-b * 1.3f} 0 ${-b * .5f}Q${a * .4f} ${-b * 1.3f} $a ${-b * .6f}Q${a * 1.5f} ${b * .5f} 0 ${b}Z")
+                            stroke(0x86CF7E, .9, "M0 ${-b * .4f}V${b * .6f}M0 0L${-a * .6f} ${-b * .3f}M0 0L${a * .6f} ${-b * .3f}")
+                        }
+                        if (stage >= 3) for ((x, y) in listOf(-1.6f to -1.35f, 1.4f to -1.42f, 0f to -1.6f)) { ellipse(0xFFFFFF, x * 1.4f, h * y, 1.5, 1.3); if (stage == 4) ellipse(0xFFE27A, x * 1.4f, h * y, .6) }
+                    }
+                }
+            }
+        },
+        // vines on the straw, four big melons
+        Crop.WATERMELON to List(5) { stage ->
+            val leaf = floatArrayOf(2.4f, 3.8f, 5f, 5.4f, 5.4f)[stage]
+            val r = floatArrayOf(0f, 0f, 2.6f, 6f, 8.8f)[stage]
+            sprite {
+                for ((u, v) in listOf(-.21f to -.21f, .21f to -.21f, -.21f to .21f, .21f to .21f)) {
+                    val (x, y) = Iso.p(u, v)
+                    at(x, y) {
+                        if (stage > 0) stroke(0x5FA655, 1.4, "M-9 1Q-3-4 3 0Q7 3 11 1")
+                        ellipses(0x4B9A4F, listOf(floatArrayOf(-8f, 0f, leaf, leaf * .6f), floatArrayOf(8f, -1f, leaf, leaf * .6f), floatArrayOf(-1f, 3f, leaf * .9f, leaf * .5f)))
+                        ellipses(0x7CC468, listOf(floatArrayOf(-8.6f, -1f, leaf * .55f, leaf * .3f), floatArrayOf(7.4f, -2f, leaf * .55f, leaf * .3f)))
+                        if (stage == 2) for ((a, b) in listOf(-4 to -3, 5 to 2)) ellipse(0xFFD94F, a, b, 1.7, 1.4)
+                        if (r > 3f) at(0, -r * .62f) {
+                            ellipse(0x3F9A4B, 0, 0, r, r * .9f)
+                            stroke(0x1F6B3A, r * .2f, "M0 ${-r * .86f}V${r * .84f}M${-r * .3f} ${-r * .8f}Q${-r * .95f} 0 ${-r * .3f} ${r * .8f}M${r * .3f} ${-r * .8f}Q${r * .95f} 0 ${r * .3f} ${r * .8f}")
+                            ellipse(0x8ED07A, -r * .36f, -r * .42f, r * .2f, r * .13f)
+                            stroke(0x7A9A4A, 1.4, "M0 ${-r * .85f}q1-2.4 3-2")
+                        }
+                    }
+                }
+            }
+        },
+        // clipped rows, as on the hills of Shizuoka; ripe — with the light young leaves on top
+        Crop.TEA to List(5) { stage ->
+            val r = floatArrayOf(3f, 4.4f, 5.8f, 6.8f, 7f)[stage]
+            sprite {
+                for (v in ROWS) for (k in 0..4) {
+                    val (x, y) = Iso.p(-.34f + k * .17f, v, 1.5)
+                    ellipse(0x2F7A46, x, y - r * .45f, r, r * .72f)
+                    ellipse(if (stage == 4) 0x6FBF52 else 0x459A55, x, y - r * .8f, r * .88f, r * .5f)
+                    if (stage == 3) ellipse(0x6DB765, x - 1, y - r, r * .4f, r * .2f)
+                    if (stage == 4) stroke(0xC9EE8A, 1.7, "M${x - 3} ${y - r * .9f}l-1.6-3.4M${x - 3} ${y - r * .9f}l1.6-3M${x + 2.6f} ${y - r * 1.05f}l-1.4-3.2M${x + 2.6f} ${y - r * 1.05f}l1.8-2.8")
+                }
+            }
+        },
     )
     /** Nine plants on a square, from the far ones to the near ones. */
     private fun SpriteBuilder.everywhere(rows: List<Float>, plant: SpriteBuilder.() -> Unit) {
         for (sum in 0..4) for (i in 0..2) { val j = sum - i; if (j in 0..2) { val (x, y) = Iso.p(rows[i], rows[j]); at(x, y + 1.5f, 1, plant) } }
     }
+    /** The fine sort: the same plant in brighter colours, on a golden bed that shines up; the stars over it are set by FarmScene. */
+    val finePlants: Map<Crop, List<Sprite>> = Balance.FINE_CROPS.associateWith { c -> plants.getValue(c).map { it.vivid() } }
+    val fineBed: Map<Crop, Sprite> = Balance.FINE_CROPS.associateWith { c ->
+        Sprite(sprite { tile(-.02f, 0xF6B92B); tile(.02f, 0xFFF3A6) }.ops + bed.getValue(c).ops.map { o -> Op(o.path, mix(o.color, 0xFFC93C, if (c == Crop.RICE) .16f else .42f), o.stroke) } +
+            sprite { for ((r, a) in listOf(30 to .16f, 21 to .2f, 12 to .26f)) ellipse(0xFFF6B0, 0, 0, r, r * .5f, alpha = a) }.ops)
+    }
+    private fun mix(c: Int, to: Int, part: Float): Int {
+        fun one(shift: Int): Int { val x = c shr shift and 255; return (x + ((to shr shift and 255) - x) * part).toInt() shl shift }
+        return (c and 0xFF000000.toInt()) or one(16) or one(8) or one(0)
+    }
+    /** Every colour a step farther from grey and a step lighter. */
+    private fun Sprite.vivid() = Sprite(ops.map { o ->
+        val rgb = listOf(16, 8, 0).map { o.color shr it and 255 }; val grey = rgb.average()
+        val (r, g, b) = rgb.map { ((grey + (it - grey) * 1.28) * 1.1 + 6).toInt().coerceIn(0, 255) }
+        Op(o.path, (o.color and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b, o.stroke)
+    })
+    /** A twinkle. */
+    val star = sprite { fill(0xFFD84A, "M0-7Q1-1.4 7 0Q1 1.4 0 7Q-1 1.4-7 0Q-1-1.4 0-7Z"); fill(0xFFFFFF, "M0-4.6Q.7-.9 4.6 0Q.7 .9 0 4.6Q-.7 .9-4.6 0Q-.7-.9 0-4.6Z") }
+
     fun stage(growth: Float) = when { growth >= 1f -> 4; growth > .7f -> 3; growth > .4f -> 2; growth > .15f -> 1; else -> 0 }
+
+    // ---------------------------------------------------------------- what the neighbours gave
+
+    /** Tanaka-san's scarecrow. */
+    val scarecrow = sprite {
+        ellipse(0x7FB556, 0, 0, 10, 4)
+        stroke(0x9A6B45, 3.4, "M0 0V-40M-19-29H19")
+        fill(0x6C8FC4, "M-8-32H8L19-31V-24L9-24L11-9H-11L-9-24L-19-24V-31Z"); stroke(0xEAF1FA, 1.5, "M-7-28L0-20L7-28M-10-14H10"); fill(0xE8536F, "M-10-20H10V-17H-10Z")
+        for (x in listOf(-20, 20)) stroke(0xE9C873, 1.8, "M$x-27l-2 4M$x-27v5M$x-27l2 4")
+        ellipse(0xFBEFD6, 0, -41, 9, 8.5); fill(0xE3B85C, "M-15-45Q-6-48 0-59Q6-48 15-45Q0-41-15-45Z"); stroke(0xB98A3C, 1.2, "M-8-46.5Q-2-50 0-57M8-46.5Q2-50 0-57")
+        stroke(0x5A4038, 1.6, "M-5-41.5q1.6-2 3.2 0M1.8-41.5q1.6-2 3.2 0M-2.4-36.6Q0-35 2.4-36.6"); ellipse(0xFF9FAE, -6, -38.4, 1.8, 1.1); ellipse(0xFF9FAE, 6, -38.4, 1.8, 1.1)
+    }
+    /** The postman's box: round and red, as they were. */
+    val postbox = sprite {
+        ellipse(0x7FB556, 0, 0, 11, 4.4)
+        fill(0xB93A3A, "M-8.5-1Q0 4 8.5-1V-5H-8.5Z"); fill(0xE0473F, "M-7-4Q0 0 7-4V-30H-7Z"); fill(0xF27A6B, "M-7-4Q-5.4-3-4-2.6V-30H-7Z")
+        fill(0xC93C38, "M-9-29Q0-24.6 9-29V-32H-9Z"); fill(0xE0473F, "M-9-31.5Q-8-39 0-39.5Q8-39 9-31.5Q0-27.4-9-31.5Z"); ellipse(0xF9A79B, -3, -36, 2.6, 1.4)
+        fill(0x4A2F38, "M-4.4-24.4H4.4V-22H-4.4Z"); stroke(0xFFFFFF, 1.5, "M-3.6-17.6H3.6M-3.6-14.8H3.6M0-14.8V-9.6")
+    }
+    /** Natsu's banner by the road, a nobori: with «rice» on it, to be seen from the pass. */
+    val banner = sprite {
+        ellipse(0x7FB556, 0, 0, 9, 3.6); stroke(0x8A6A4A, 2.6, "M-8 0V-62"); stroke(0x8A6A4A, 2, "M-9-59H11"); ellipse(0xF2C24F, -8, -63, 2.4, 2.4)
+        fill(0xE8536F, "M-6-58H11V-13Q6-10 2.5-13Q-2-16-6-13Z"); fill(0xF27A90, "M-6-58H-3V-14.4Q-4.6-14-6-13Z"); for (y in listOf(-52, -40, -28, -17)) stroke(0xFFFFFF, 1.3, "M-8 ${y}H-5.4")
+        ellipse(0xFFFFFF, 3, -45, 6.6, 6.6); stroke(0xD8433B, 1.5, "M3-49.6V-40.4M-1.2-45H7.2M.2-49L1.8-46.8M5.8-49L4.2-46.8M2.6-44.6L-.6-41.2M3.4-44.6L6.6-41.2")
+        for ((y, k) in listOf(-33 to 0, -26 to 1, -19 to 0)) stroke(0xFFFFFF, 1.9, if (k == 0) "M-1.6 ${y}q2.3-2.2 4.6 0q2.3 2.2 4.6 0" else "M-1.6 ${y}q2.3 2.2 4.6 0q2.3-2.2 4.6 0")
+    }
+    /** The stone lantern from the shrine, the gift of its priest: isn't in the game for now, as he himself. */
+    val lantern = sprite {
+        ellipse(0x7FB556, 0, 0, 13, 5)
+        fill(0x9AA39E, "M-11-1Q0 4 11-1L8-6H-8Z"); fill(0xB4BCB7, "M-4-5H4V-20H-4Z"); fill(0x9AA39E, "M0-5H4V-20H0Z"); fill(0xA7B0AA, "M-9-20H9L6.5-24.5H-6.5Z")
+        fill(0xC4CBC6, "M-7-24H7V-35H-7Z"); fill(0xFFE48A, "M-4.4-25.6H4.4V-33.4H-4.4Z"); stroke(0xA7B0AA, 1.4, "M0-25V-34M-4.4-29.5H4.4")
+        fill(0x98A19C, "M-14-34Q-6-37-4-43H4Q6-37 14-34Q0-30.6-14-34Z"); fill(0xB9C1BC, "M-14-34Q-6-37-4-43H0V-32.4Q-8-32.4-14-34Z"); ellipse(0xB9C1BC, 0, -45, 3.2, 3.6)
+        ellipse(0x86B86A, -5, -21.6, 2.4, 1); ellipse(0x86B86A, 8, -34.6, 2.6, 1)
+    }
+
+    /** Kenta's red bicycle with the box for the letters: Akamaru. */
+    val bicycle = sprite {
+        ellipse(0x8ABD5F, 0, 1, 24, 6)
+        for (x in listOf(-15, 15)) { ellipse(0x4A4653, x, -9, 9.4, 9.8); ellipse(0xA9D77C, x, -9, 7.2, 7.6); stroke(0xB9BEC8, .9, "M${x - 7} -9h14M$x-16v14M${x - 5}-14l10 10M${x + 5}-14l-10 10"); ellipse(0x4A4653, x, -9, 1.6) }
+        stroke(0xD8433B, 3, "M-15-9L-6-24H9L15-9M-6-24L1-9H-15M1-9L9-24"); stroke(0x4A4653, 2.4, "M-6-24L-7.5-28M9-24L8-32H13"); fill(0x4A3A36, "M-13-30Q-7-32-3-28.6Q-8-26.6-13-27.6Z")
+        fill(0xE0473F, "M-26-32H-11V-20H-26Z"); fill(0xB93A3A, "M-26-22.6H-11V-20H-26Z"); stroke(0xFFFFFF, 1.4, "M-21.4-29.4h5.8M-21.4-27h5.8M-18.5-27v4")
+    }
+    /** The little shrine of Inari: a gate, a house for the god and a fox. */
+    val shrine = sprite {
+        ellipse(0x8ABD5F, 0, 2, 40, 13); fill(0xC9CFC9, "M-22 0L0-9L22 0L0 9Z"); fill(0xAEB6B0, "M-22 0L0 9V13L-22 4Z"); fill(0x9AA39C, "M22 0L0 9V13L22 4Z")
+        fill(0xFBF1DD, "M-12-3L0 3V-20L-12-26Z"); fill(0xE4D2B2, "M12-3L0 3V-20L12-26Z"); fill(0x8A5A3C, "M-9-3.4L-3-.4V-16L-9-19Z"); stroke(0xDE5548, 2, "M-12-3V-26M0 3V-20M12-3V-26")
+        fill(0x4E5A66, "M-18-23L0-14L4-32L-10-39Z"); fill(0x3E4852, "M18-23L0-14L4-32L10-39Z"); stroke(0xF2C24F, 2, "M-10-39.4L4-32.4L10-39.4")
+        // the gate stands before it
+        at(-21, 9) { stroke(0xC23B3B, 4.4, "M-13-5V-41M13 8V-28"); stroke(0xDE5548, 1.8, "M-13.8-5V-41M12.2 8V-28"); fill(0x3E4650, "M-21-51L21-30V-26.6L-21-47.6Z"); fill(0xDE5548, "M-20-47.6L20-27.6V-24L-20-44Z"); fill(0xC23B3B, "M-15-38L15-23V-20L-15-35Z") }
+        at(20, 9) { ellipse(0xAEB6B0, 0, 1, 7, 3); fill(0xFFFFFF, "M-5 0Q-6-12-1-14Q5-13 5 0Z"); ellipse(0xFFFFFF, -1, -17, 5, 4.4); fill(0xFFFFFF, "M-6-18L-5.4-25L-1.6-20.4ZM4-18L3.4-25L-.4-20.4Z"); fill(0xE8536F, "M-5-12.6Q0-9.6 4.6-12.6L4-9.6Q0-7.6-4.6-9.6Z"); stroke(0x5A4038, .9, "M-3.6-17q.8-1 1.8 0M.4-17q.8-1 1.8 0"); fill(0xFFFFFF, "M4-1Q13-4 10-14Q5-9 4-1Z") }
+    }
+    /** What somebody thinks of: the thing itself is put into it by FarmScene. */
+    val thought = sprite {
+        ellipses(0xD9CCD6, listOf(floatArrayOf(0f, 1.2f, 17f, 15f), floatArrayOf(-3f, 18.6f, 3.6f, 2.8f), floatArrayOf(-6f, 24.4f, 2f, 1.6f))); ellipses(0xFFFFFF, listOf(floatArrayOf(0f, 0f, 16f, 14f), floatArrayOf(-3f, 18f, 3f, 2.3f), floatArrayOf(-6f, 24f, 1.5f, 1.2f)))
+    }
+
+    // ---------------------------------------------------------------- troubles
+
+    /** The tanuki with a leaf on its head: that is how they turn into teapots. */
+    val tanuki = sprite {
+        ellipse(0x000000, 0, 1, 15, 5, alpha = .16f)
+        fill(0x8A6242, "M9-5Q24-2 25-14Q25-22 18-21Q12-18 10-10Z"); fill(0x5B3F2E, "M23-20Q26-15 24.6-10L19-13.6Q18.6-19 19-21Z")
+        ellipse(0xA5774F, 0, -11, 13, 12); ellipse(0xF4DFBE, 0, -8.6, 8.6, 8.6); for (x in listOf(-7, 7)) ellipse(0x5B3F2E, x, 0, 4.6, 2.8)
+        for (x in listOf(-10, 10)) { ellipse(0x7A553A, x, -36, 5, 5.4); ellipse(0x4A342A, x, -35.4, 2.6, 3) }
+        ellipse(0xA5774F, 0, -27, 15, 12.6); ellipse(0xF4DFBE, 0, -22.6, 9.6, 6.4)
+        fill(0x5B3F2E, "M-13.6-28Q-9-34-3-28Q-4-22-10-21.6Q-14-23-13.6-28Z"); fill(0x5B3F2E, "M13.6-28Q9-34 3-28Q4-22 10-21.6Q14-23 13.6-28Z")
+        for (x in listOf(-7.6, 7.6)) { ellipse(0xFFFFFF, x, -27, 3.2, 3.6); ellipse(0x2E2228, x, -26.6, 2.3, 2.8); ellipse(0xFFFFFF, x - .8, -27.8, .9) }
+        ellipse(0x3A2A2A, 0, -23.6, 2.4, 1.7); stroke(0x3A2A2A, 1.2, "M0-22v1.6q-2 1.8-3.8 .4M0-20.4q2 1.8 3.8 .4"); for (x in listOf(-11, 11)) ellipse(0xFF9FAE, x, -21, 2, 1.2, alpha = .7f)
+        fill(0x6DB95B, "M0-38Q8-46 14-42Q10-36 0-38Z"); stroke(0x3F8F49, 1, "M0-38Q6-41 12-41.6")
+    }
+    val crow = sprite {
+        ellipse(0x000000, 0, 1, 9, 3, alpha = .16f); stroke(0x4A4A55, 1.4, "M-2-1V-6M3-1V-6")
+        fill(0x2F3142, "M-17-7L-7-13Q-4-21 4-21Q11-20 10-12Q8-4-2-4Q-9-4-17-7Z"); ellipse(0x2F3142, 7, -22, 6.4, 6); fill(0x4A4E68, "M-12-9Q-2-18 5-14Q3-7-5-6.6Z")
+        fill(0xF2B84B, "M12.4-23.6L20-21L12.4-19.6Z"); ellipse(0xFFFFFF, 8.6, -23, 2.1); ellipse(0x15151C, 9.1, -22.8, 1.2)
+    }
+    val crowUp = sprite {
+        fill(0x4A4E68, "M-2-14Q-16-34-26-32Q-20-20-8-10Z"); fill(0x2F3142, "M-18-6L-6-12Q0-18 7-16Q12-12 6-8Q-4-3-18-6Z"); fill(0x3B3F56, "M2-14Q4-34 18-38Q18-22 8-12Z")
+        ellipse(0x2F3142, 10, -17, 5.6, 5.2); fill(0xF2B84B, "M14.6-19L21.6-17L14.6-15.4Z"); ellipse(0xFFFFFF, 11.4, -18, 1.8); ellipse(0x15151C, 11.8, -17.8, 1)
+    }
+    /** What hung on Tanaka-san's line. */
+    val washing: List<Sprite> = listOf(
+        sprite { fill(0xFFFFFF, "M-8-16L-4-18Q0-14.6 4-18L8-16L17-9L12-3L9-6V14H-9V-6L-12-3L-17-9Z"); stroke(0xD8DEE8, 1.4, "M-4-18Q0-13.6 4-18M-4-2v8M4 0v7") },
+        sprite { fill(0x7FB2E0, "M-13-14Q0-18 13-13V13Q0 9-13 14Z"); stroke(0xFFFFFF, 2.2, "M-13-7Q0-11 13-6M-13 8Q0 4 13 7"); ellipse(0xFFFFFF, 0, -1, 4.4); ellipse(0x7FB2E0, 1.4, -1.8, 3.4) },
+        sprite { fill(0xF7A8BF, "M-7-17H7L19-14V-2L8-4L10 17H-10L-8-4L-19-2V-14Z"); fill(0xC94468, "M-8.6-2H8.6V4H-8.6Z"); stroke(0xFFF3F6, 2, "M-5-17L1-7M5-17L-2-6"); for ((x, y) in listOf(-13 to -8, 13 to -9, -4 to 10, 4 to 12, 6 to -9)) ellipse(0xFFF3F6, x, y, 1.7) },
+        sprite { for ((x, c) in listOf(-6 to 0xFFFFFF, 6 to 0xF4F6FA)) at(x, 0) { fill(c, "M-4-13H4V3Q9 6 8 10Q2 13-4 9Z"); fill(0xE8536F, "M-4-13H4V-9.6H-4Z"); stroke(0xD8DEE8, 1.2, "M4 3Q1 4 1 7") } },
+        sprite { fill(0x5FA68A, "M-14-12Q0-16 14-12L13 13Q0 9-13 13Z"); for (y in -8..8 step 8) for (x in -9..9 step 6) stroke(0xE4F3DA, 1.3, "M$x ${y}q3-3.4 6 0") },
+    )
 
     // ---------------------------------------------------------------- around the field
 
@@ -248,7 +444,36 @@ object Art {
         fill(0xE8384F, "M-8.5-3Q-8-7 0-7Q8-7 8.5-3Q8 5 0 11Q-8 5-8.5-3Z"); fill(0x58AE54, "M0-10Q3-8 8-8.5Q6-5 2.5-5L0-2.5L-2.5-5Q-6-5-8-8.5Q-3-8 0-10Z")
         for ((x, y) in listOf(-4 to 0, 1 to 1, 5 to -1, -1 to 5, 3 to 5)) ellipse(0xFFD98A, x, y, .8, 1.1)
     }
-    fun icon(c: Crop) = when (c) { Crop.RICE -> riceIcon; Crop.DAIKON -> daikonIcon; Crop.STRAWBERRY -> berryIcon }
+    /** Two pods of edamame. */
+    val soyIcon = sprite {
+        for ((x, y, k) in listOf(Triple(-3.4, 1.0, .95), Triple(3.6, -.6, 1.0))) at(x, y, k) {
+            stroke(0x5E8F2E, 8.6, "M3-7Q-3 0 1 7"); stroke(0xA9D053, 6.2, "M3-7Q-3 0 1 7"); for ((a, b) in listOf(1.9 to -6.2, -.4 to -.6, .7 to 5.2)) { ellipse(0xD6EE8A, a, b, 2.4); ellipse(0xF1FAC4, a - .7, b - .7, .8) }
+            stroke(0x6F9A3E, 2, "M3.4-11L5-13")
+        }
+    }
+    /** The root with its little scars, and a leaf. */
+    val wasabiIcon = sprite {
+        fill(0x4F9A4E, "M2-5Q0-12 7-12Q13-11 10.5-6Q8-1 2-5Z"); stroke(0x9BD88A, 1.1, "M3.4-5.4Q7-7 9-10")
+        stroke(0x7DBE63, 2.4, "M-1-4Q0-8 3-9.5M-3-4Q-5-9-8-9.5")
+        fill(0x6E9E4C, "M-6-4.5Q0-7 4.5-3.5Q6 3 2 9Q0 12.5-3 11Q-8 5-6-4.5Z"); fill(0xA8CF6E, "M-4.4-3.4Q0-5 3-2.6Q4 3 .8 8Q-1 10-2.4 9Q-6 4-4.4-3.4Z")
+        stroke(0x5E8A40, 1.2, "M-4.6 .2Q-1 1.8 3.6 0M-4.4 4Q-1 5.4 2.6 3.8M-3 7.4Q-1 8.4 1 7.4"); ellipse(0x5E8A40, -2.6, -1.8, .8); ellipse(0x5E8A40, 1.6, 2.2, .8)
+    }
+    /** A slice. */
+    val melonIcon = sprite {
+        fill(0x2F8A46, "M-11.5-4H11.5Q11 9 0 9.5Q-11 9-11.5-4Z"); fill(0xEAF6D0, "M-9.6-4H9.6Q9 7 0 7.4Q-9 7-9.6-4Z"); fill(0xF0506A, "M-8.4-4H8.4Q7.8 5.6 0 6Q-7.8 5.6-8.4-4Z")
+        for ((x, y) in listOf(-4.6 to -.8, 0.0 to -1.4, 4.6 to -.8, -2.2 to 2.4, 2.2 to 2.4)) ellipse(0x4A2F38, x, y, .8, 1.2)
+    }
+    /** A cup of green tea. */
+    val teaIcon = sprite {
+        stroke(0xFFFFFF, 1.8, "M-3-7.5q-2-2 0-4M3-7.5q-2-2 0-4")
+        fill(0x4F7FA8, "M-8.5-4H8.5L7 8.5Q6.6 10.5 4 10.5H-4Q-6.6 10.5-7 8.5Z"); fill(0x7FAED0, "M-6.6-1H-4.2L-3.4 8H-5.4Z"); ellipse(0x3E6789, 0, -4, 8.5, 2.6); ellipse(0xA9CF5C, 0, -3.7, 7, 1.8)
+    }
+    fun icon(c: Crop) = when (c) { Crop.RICE -> riceIcon; Crop.DAIKON -> daikonIcon; Crop.STRAWBERRY -> berryIcon; Crop.SOY -> soyIcon; Crop.WASABI -> wasabiIcon; Crop.WATERMELON -> melonIcon; Crop.TEA -> teaIcon }
+    fun gift(n: Neighbour) = when (n) { Neighbour.TANAKA -> scarecrow; Neighbour.KENTA -> postbox; Neighbour.NATSU -> banner }
+    /** What the neighbours feel. */
+    val heartIcon = heart(0xF2668B, 0xFFB3C9)
+    val heartEmpty = heart(0xE3D6DD, 0xEFE6EB)
+    private fun heart(c: Int, light: Int) = sprite { fill(c, "M0 9.5Q-12 2-10.5-4Q-9-9.5-4-8.5Q-1-7.8 0-5Q1-7.8 4-8.5Q9-9.5 10.5-4Q12 2 0 9.5Z"); stroke(light, 2.2, "M-7.4-3Q-6.8-6-4-6") }
     /** The school: its roof and the clock. */
     val schoolIcon = sprite {
         fill(0xFFF4DF, "M-9-1H9V9H-9Z"); fill(0xC96A5F, "M-11.5 0L-7-6H7L11.5 0Z"); fill(0xFFF4DF, "M-3.4-9H3.4V-3H-3.4Z"); fill(0xA85750, "M-4.8-8.6L0-12.4L4.8-8.6Z")

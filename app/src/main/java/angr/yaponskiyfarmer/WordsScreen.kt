@@ -64,5 +64,5 @@ fun WordRow(m: GameModel, w: Word) = Row(
     }
     Label(w.ru, 15.sp, modifier = Modifier.weight(1.1f))
     if (w.id in m.save.wanted) Label("+", 20.sp, bold = true, color = Pink)
-    else Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { for (i in 1..Balance.LEVEL_MAX) Box(Modifier.size(8.dp).clip(CircleShape).background(if (i <= level) Leaf else Grey)) }
+    else Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { for (i in 1..Balance.LEARNT) Box(Modifier.size(8.dp).clip(CircleShape).background(if (i <= level) Leaf else Grey)) }
 }

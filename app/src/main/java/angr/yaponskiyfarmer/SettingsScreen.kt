@@ -6,27 +6,36 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import angr.yaponskiyfarmer.core.game.Balance
 import angr.yaponskiyfarmer.core.game.Language
 
 /** Who plays, in what language, under what account — and the beginning again. */
 @Composable
 fun SettingsScreen(m: GameModel) = Page(Texts.settings, null, m, "settings") {
     Part(Texts.you) {
-        BasicTextField(m.save.name, { m.setName(it) }, Modifier.fillMaxWidth().clip(CircleShape).background(PinkSoft).padding(18.dp, 13.dp), singleLine = true,
-            textStyle = TextStyle(fontFamily = Rounded, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Ink),
-            decorationBox = { field -> Box { if (m.save.name.isEmpty()) Label(Texts.yourName, 17.sp, color = InkSoft); field() } })
+        NameField(m.save.name, { m.setName(it) }, PinkSoft)
         Label(Texts.nameAbout(m.save), 14.sp, color = InkSoft)
+    }
+    Part(Texts.studySettings) {
+        Choice(Texts.cards, Texts.cardsAbout, Balance.CARDS_CHOICE, m.save.cards) { m.setCards(it) }
+        Choice(Texts.letters, Texts.lettersAbout, Balance.PLAY_SIGNS_CHOICE, m.save.letters) { m.setLetters(it) }
+    }
+    Part(Texts.voices) {
+        Row(Modifier.fillMaxWidth().clip(CircleShape).background(PinkSoft)) {
+            for (on in listOf(true, false)) Label(if (on) Texts.aloud else Texts.silent, 16.sp, bold = true, color = if (on == m.save.aloud) Color.White else InkSoft, align = TextAlign.Center, modifier = Modifier.weight(1f).clip(CircleShape).background(if (on == m.save.aloud) Pink else Color.Transparent).clickable(role = Role.RadioButton) { m.setAloud(on) }.padding(vertical = 10.dp))
+        }
+        Label(Texts.voicesAbout, 14.sp, color = InkSoft)
+        Label(Texts.voicesFound(m.voice.russian, m.voice.ready), 15.sp, bold = true, color = if (m.voice.russian && m.voice.ready) LeafDark else Red)
+        Candy({ m.voice.settings() }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label(Texts.voicesOpen, 16.sp, bold = true, color = Color.White) }
     }
     Part(Texts.language) {
         for (l in Language.entries) {
@@ -60,6 +69,16 @@ fun SettingsScreen(m: GameModel) = Page(Texts.settings, null, m, "settings") {
 private fun Part(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Label(title, 19.sp, bold = true)
     content()
+}
+
+/** A number out of a few. */
+@Composable
+private fun Choice(title: String, about: String, of: List<Int>, now: Int, onPick: (Int) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Label(title, 16.sp, bold = true)
+    Row(Modifier.fillMaxWidth().clip(CircleShape).background(PinkSoft)) {
+        for (n in of) Label("$n", 17.sp, bold = true, color = if (n == now) Color.White else InkSoft, align = TextAlign.Center, modifier = Modifier.weight(1f).clip(CircleShape).background(if (n == now) Pink else Color.Transparent).clickable(role = Role.RadioButton) { onPick(n) }.padding(vertical = 10.dp))
+    }
+    Label(about, 14.sp, color = InkSoft)
 }
 
 /** One of the two ways to begin again. It asks once more: there is no way back. */

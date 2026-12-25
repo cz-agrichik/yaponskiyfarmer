@@ -1,5 +1,6 @@
 package angr.yaponskiyfarmer.core.write
 
+import angr.yaponskiyfarmer.core.Data
 import angr.yaponskiyfarmer.core.art.Seg
 import angr.yaponskiyfarmer.core.art.SpriteBuilder
 
@@ -7,8 +8,8 @@ import angr.yaponskiyfarmer.core.art.SpriteBuilder
 data class Pt(val x: Float, val y: Float)
 typealias Stroke = List<Pt>
 
-/** A sign as it should be written: the strokes in order and direction. [paths] — the same strokes as curves, for drawing (109 × 109). */
-class Shape(val sign: Char, val paths: List<List<Seg>>) {
+/** A sign as it should be written: the strokes in order and direction. [paths] — the same strokes as curves, for drawing (109 × 109). [eitherWay] — those that may be drawn backwards, too. */
+class Shape(val sign: Char, val paths: List<List<Seg>>, val eitherWay: Set<Int> = emptySet()) {
     val strokes: List<Stroke> = paths.map { flatten(it) }
 
     companion object {
@@ -36,8 +37,8 @@ class Shape(val sign: Char, val paths: List<List<Seg>>) {
 /** The strokes of all the kana and of the kanji of N5 (KanjiVG). */
 object Shapes {
     val all: Map<Char, Shape> by lazy {
-        listOf("kana", "kanji").flatMap { f -> Shapes::class.java.getResourceAsStream("/$f/strokes.txt")!!.use { it.readBytes().toString(Charsets.UTF_8) }.lines() }.filter { it.isNotBlank() && !it.startsWith("#") }
-            .associate { l -> val (c, d) = l.split(';', limit = 2); c[0] to Shape(c[0], d.split('|').map { SpriteBuilder.parse(it) }) }
+        listOf("kana", "kanji").flatMap { Data.lines("$it/strokes.txt") }
+            .associate { l -> val (c, d) = l.split(';', limit = 2); val f = d.split('|'); c[0] to Shape(c[0], f.map { SpriteBuilder.parse(it.removePrefix("~")) }, f.indices.filter { f[it].startsWith("~") }.toSet()) }
     }
     fun of(sign: Char): Shape? = all[sign]
 }

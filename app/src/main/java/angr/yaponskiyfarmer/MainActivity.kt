@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         model = GameModel(File(filesDir, "save.json"), Voice(applicationContext))
         setContent {
-            FarmerTheme {
+            FarmerTheme { Large {
                 BackHandler(enabled = model.canGoBack) { model.back() }
                 // each place keeps where it was scrolled to: back from the grammar — to the same line of the story
                 val keeper = rememberSaveableStateHolder()
@@ -37,22 +37,28 @@ class MainActivity : ComponentActivity() {
                         Place.Learn -> LearnScreen(model)
                         Place.Words -> WordsScreen(model)
                         Place.Alphabet -> AlphabetScreen(model)
-                        Place.KanaRound -> KanaRoundScreen(model)
                         is Place.SignPage -> SignScreen(model, p.text)
                         Place.Kanji -> KanjiScreen(model)
-                        Place.KanjiRound -> KanjiRoundScreen(model)
                         is Place.GlyphPage -> GlyphScreen(model, p.text)
                         Place.Library -> LibraryScreen(model)
                         is Place.Book -> StoryScreen(model, p.id)
                         is Place.Help -> HelpScreen(model, p.article)
                     }
                 }
-            }
+            } }
         }
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        model.voice.check()
+        model.wake()
     }
 
     override fun onStop() {
         super.onStop()
+        model.voice.hush()
+        model.sleep()
         model.flush()
     }
 

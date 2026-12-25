@@ -1,14 +1,16 @@
 package angr.yaponskiyfarmer.core.learn
 
 /** A word of a deck. [id] is the key of the player's progress — never change it. [theme] — where the wrong answers come from. */
-class Word(val id: String, val kanji: String, marked: String, val ru: String, val theme: String, say: String) {
+class Word(val id: String, val kanji: String, private val marked: String, val ru: String, val theme: String, say: String) {
     val kana: String = Kiriji.plain(marked)
     val syllables: List<String> = Kiriji.syllables(marked)
     val kiriji: String = syllables.joinToString("")
     /** What the phone's Japanese voice reads: kanji give the right pitch, kana — the right reading. */
     val say: String = say.ifEmpty { kanji }
-    /** Can be put together from syllables: not too short, not too long. */
-    val buildable: Boolean get() = syllables.size in 2..5
+    /** The letters it is written with; a small one goes with the one before it: しゃ, フィ. */
+    val letters: List<String> = buildList { for (c in kana) if (c in "ゃゅょャュョァィゥェォ" && isNotEmpty()) add(removeAt(lastIndex) + c) else add("$c") }
+    /** Can be put together from letters: not too short, not too long. In こんにちは the は isn't read as it is written, so that one can't. */
+    val buildable: Boolean get() = letters.size in 2..5 && '*' !in marked
     override fun toString() = "$kiriji — $ru"
 }
 

@@ -10,7 +10,7 @@ import kotlin.random.Random
 
 class KanjiTest {
     private val taken = angr.yaponskiyfarmer.core.school.Lessons.byId.keys
-    private val new = Save(lessons = taken, tutorial = Tutorial.OVER)
+    private val new = Save(lessons = taken, tutorial = Tutorial.OVER, met = true)
 
     @Test fun course() {
         assertEquals("every kanji of N5 is learnt once", N5.kanji.map { it.sign }.sorted(), Glyphs.all.map { it.sign }.sorted())
@@ -32,34 +32,15 @@ class KanjiTest {
     /** The game's own font has every kanji: otherwise the phone takes its own one and, with Russian as its language, may show the Chinese form of 今, 食, 語. */
     @Test fun font() {
         val dir = listOf("../app", "app").map { java.io.File(it, "src/main/res/font") }.firstOrNull { it.isDirectory } ?: return
-        val texts = listOf("words/kanji.csv", "words/n5.csv", "words/a1.csv", "words/stories.csv", "kanji/learn.txt", "lessons/writing.txt", "lessons/kanji.txt", "lessons/grammar.txt", "lessons/culture.txt", "grammar/n5.txt", "stories/all.txt").joinToString("") { javaClass.getResourceAsStream("/$it")!!.readBytes().toString(Charsets.UTF_8) }
+        val texts = listOf("words/kanji.csv", "words/n5.csv", "words/a1.csv", "words/stories.csv", "kanji/learn.txt", "kanji/alike.txt", "words/kana.txt", "plan/kana.txt", "plan/lessons.txt", "grammar/particles.txt", "lessons/writing.txt", "lessons/kanji.txt", "lessons/grammar.txt", "lessons/culture.txt", "lessons/hello.txt", "grammar/n5.txt", "stories/all.txt", "phrases/all.txt").joinToString("") { javaClass.getResourceAsStream("/$it")!!.readBytes().toString(Charsets.UTF_8) }.replace(Regex("(?<=[\\p{L}»›*:])\\{[^}\\n]*\\}"), "")   // what is only heard isn't drawn
         val signs = texts.filter { it in '一'..'龯' || it == '々' }.toSet()
         for (f in dir.listFiles()!!) { val font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, f); assertEquals("${f.name}: signs missing — cut the font anew, see README", emptyList<Char>(), signs.filter { !font.canDisplay(it) }) }
     }
 
-    private fun play(r: GlyphRound, now: Long, right: () -> Boolean): Int {
-        var n = 0; var guard = 0
-        while (r.card != null) {
-            when (val c = r.card!!) {
-                is GlyphCard.Meaning -> { assertEquals(4, c.options.map { it.ru }.toSet().size); assertTrue(c.glyph in c.options) }
-                is GlyphCard.Read -> { assertEquals("${c.word} ${c.options}", 4, c.options.toSet().size); assertTrue(c.word.kana in c.options) }
-                is GlyphCard.Spell -> { assertEquals(4, c.options.map { c.with(it) }.toSet().size); assertTrue(c.glyph in c.options) }
-                else -> {}
-            }
-            if (r.needsAnswer) { r.answer(right(), now); n++ }
-            r.next(); assertTrue(guard++ < 300)
-        }
-        return n
-    }
-
     @Test fun firstRound() {
-        assertTrue("the talk goes first", Glyphs.nextRow(Save()).isEmpty()); assertEquals("kanji", Glyphs.waits(Save()))
-        val r = GlyphRound(new, 0, Random(1))
-        assertTrue(r.card is GlyphCard.Meet)
-        assertEquals("three signs: recognised, read, written", 9, play(r, 0) { true })
-        assertEquals(setOf("山", "川", "木"), r.progress.keys); assertEquals(9, r.earned)
-        var first = true
-        assertEquals("one mistake — one more question", 10, play(GlyphRound(new, 0, Random(2)), 0) { !first.also { first = false } })
+        assertNull("the talk goes first", Glyphs.next(Save())); assertEquals("kanji", Glyphs.waits(Save()))
+        val r = Round(new, listOf(Strand.KANJI), Random(1))
+        assertEquals("山", (r.card as GlyphCard.Meet).key); r.next(0); assertTrue(r.card is GlyphCard.Trace); r.next(0); assertEquals(2, r.into(new).kanji.getValue("山").level)
     }
 
     /** What is asked in the words is known; wrong readings are really wrong and look like right ones. */
@@ -67,27 +48,22 @@ class KanjiTest {
         val rnd = Random(3); var s = new; var n = 0
         val shown = LinkedHashMap<String, List<String>>()
         var day = 0
-        while (s.kanji.size < 103 || day < 60) {
-            for (k in 0 until 3) {
-                val now = day * 86_400_000L + k * 20 * 60_000L
-                val r = GlyphRound(s, now, rnd)
-                while (r.card != null) {
-                    val c = r.card!!
-                    val word = when (c) { is GlyphCard.Read -> c.word; is GlyphCard.Spell -> c.word; is GlyphCard.Write -> c.word; else -> null }
-                    if (word != null) for (x in word.signs) assertTrue("${word.text}: $x isn't known", "$x" in r.progress || "$x" in s.kanji || Glyphs.nextRow(s).any { it.sign == x })
-                    if (c is GlyphCard.Read) {
-                        n++; assertEquals("${c.word}: ${c.options}", 4, c.options.toSet().size)
-                        for (o in c.options) if (o != c.word.kana) assertTrue("$o is a right reading of ${c.word.text}, too", Words.all.none { it.kanji == c.word.text && it.kana == o } && Glyphs.words.none { it.text == c.word.text && it.kana == o })
-                        shown.putIfAbsent("${c.word.text} ${c.word.kana}", c.options - c.word.kana)
-                    }
-                    if (r.needsAnswer) r.answer(rnd.nextInt(9) > 0, now)
-                    r.next()
+        while (s.kanji.size < 103 || s.kanji.values.any { !it.learnt }) {
+            val r = Round(s, listOf(Strand.KANJI), rnd)
+            play(r, 0, { c ->
+                val word = when (c) { is GlyphCard.Read -> c.word; is GlyphCard.Spell -> c.word; else -> null }
+                val known = r.into(s).kanji.keys
+                if (word != null) for (x in word.signs) assertTrue("${word.text}: $x isn't known", "$x" in known)
+                if (c is GlyphCard.Read) {
+                    n++
+                    for (o in c.options) if (o != c.word.kana) assertTrue("$o is a right reading of ${c.word.text}, too", Words.all.none { it.kanji == c.word.text && it.kana == o } && Glyphs.words.none { it.text == c.word.text && it.kana == o })
+                    shown.putIfAbsent("${c.word.text} ${c.word.kana}", c.options - c.word.kana)
                 }
-                s = s.copy(kanji = r.progress)
-            }
-            assertTrue("never ends", day++ < 200)
+            }) { rnd.nextInt(9) > 0 }
+            s = r.into(s).finished(lesson = false)
+            assertTrue("never ends", day++ < 400)
         }
-        println("Все кандзи за $day дней по 3 подхода; вопросов о чтении $n")
+        println("Все кандзи — за $day раундов; вопросов о чтении $n")
         println(shown.entries.joinToString("; ") { "${it.key}: ${it.value.joinToString(" ")}" })
     }
 
