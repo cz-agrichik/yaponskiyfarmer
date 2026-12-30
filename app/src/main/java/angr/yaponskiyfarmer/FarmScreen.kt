@@ -127,7 +127,7 @@ fun FarmScreen(m: GameModel) = BoxWithConstraints(Modifier.fillMaxSize()) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SideButton({ m.openSchool() }, target == Target.SCHOOL) { Icon(Art.schoolIcon, 32.dp) }
                 SideButton({ m.openLibrary() }) { Icon(Art.bookIcon, 30.dp) }
-                if (BuildConfig.DEBUG) SideButton({ m.sheet = Sheet.Test }) { Label("тест", 12.sp, color = InkSoft) }
+                if (BuildConfig.DEBUG && !m.showcase) SideButton({ m.sheet = Sheet.Test }) { Label("тест", 12.sp, color = InkSoft) }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -666,4 +666,5 @@ private fun TestPanel(m: GameModel) = Panel({ m.sheet = null }) {
     Candy({ m.testLearnt() }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label("Всё, что в игре, выучено", color = Color.White, bold = true) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((k, name) in listOf(TroubleKind.TANUKI to "Тануки", TroubleKind.CROWS to "Вороны", TroubleKind.LAUNDRY to "Бельё")) Candy({ m.trouble(k) }, Modifier.weight(1f), Gold, GoldDark) { Label(name, 14.sp, color = Color.White, bold = true) } }
     Candy({ m.testLessons() }, Modifier.fillMaxWidth(), Color(0xFF9B7FC4), Color(0xFF7A60A3)) { Label("Все уроки пройдены / не пройдены", color = Color.White, bold = true) }
+    Candy({ m.testShowcase() }, Modifier.fillMaxWidth(), Color(0xFFD9719A), Color(0xFFB4517A)) { Label("Ферма для скриншотов (до перезапуска)", color = Color.White, bold = true) }
 }

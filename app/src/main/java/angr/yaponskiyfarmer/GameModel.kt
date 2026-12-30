@@ -380,6 +380,9 @@ class GameModel(private val file: File, val voice: Voice) {
         fun up(m: Map<String, WordState>) = m.mapValues { WordState(Balance.LEARNT, now()) }
         put(save.copy(words = up(save.words), signs = up(save.signs), kanji = up(save.kanji), phrases = up(save.phrases)))
     }
+    /** The farm for the screenshots: nothing of it is written, the player's own one comes back with the next start. */
+    var showcase by mutableStateOf(false); private set
+    fun testShowcase() { flush(); showcase = true; save = Showcase.save(now()); camera = null; sheet = null }
     fun testLessons() = put(save.copy(lessons = if (save.lessons.size == Lessons.all.size) emptySet() else Lessons.byId.keys))
 
     // ---------------------------------------------------------------- the file
@@ -389,10 +392,10 @@ class GameModel(private val file: File, val voice: Voice) {
         val g = if (s.tutorial == Tutorial.NEW) s else Farm.grow(s, now())
         val x = Orders.fill(if (lesson) Tutorial.advance(g, now()) else g)
         save = x
-        disk.execute { write(x) }
+        if (!showcase) disk.execute { write(x) }
     }
 
-    fun flush() { val s = save; disk.execute { write(s) } }
+    fun flush() { if (showcase) return; val s = save; disk.execute { write(s) } }
 
     private fun write(s: Save) {
         runCatching {

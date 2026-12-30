@@ -62,14 +62,14 @@ class Talk private constructor(
     }
     private fun to(at: Int, line: Int, answer: Option?, gone: Set<Option>, miss: Boolean = missed): Talk {
         val s = (answer?.says ?: lesson.scenes[at].says)[line]
-        return Talk(lesson, at, line, answer, gone, s.board ?: board, right, miss, false, log + Line(false, called(s.text, name), null, called(s.aloud, name)), name)
+        return Talk(lesson, at, line, answer, gone, s.board ?: board, right, miss, false, log + Line(false, called(s.text, name), null, called(s.aloud, "")), name)      // the name is only shown: it isn't given to the phone's voice (the privacy policy)
     }
     private fun copy(right: Int, log: List<Line>, name: String = this.name) = Talk(lesson, at, line, answer, gone, board, right, missed, over, log, name)
 
     companion object {
         /** No more than this many lines from each side, whatever the player asks about. */
         const val LINES = 10
-        fun begin(l: Lesson, name: String = ""): Talk = l.scenes[0].says[0].let { Talk(l, 0, 0, null, emptySet(), it.board, 0, false, false, listOf(Line(false, called(it.text, name.trim()), null, called(it.aloud, name.trim()))), name.trim()) }
+        fun begin(l: Lesson, name: String = ""): Talk = l.scenes[0].says[0].let { Talk(l, 0, 0, null, emptySet(), it.board, 0, false, false, listOf(Line(false, called(it.text, name.trim()), null, called(it.aloud, ""))), name.trim()) }
 
         /** In the scripts: «Проходите{, имя}, садитесь» — «Проходите, Аня-сан, садитесь», and if the name isn't known — «Проходите, садитесь»; {имя} — the bare name. */
         fun called(text: String, name: String) = text.replace("{, имя}", if (name.isEmpty()) "" else ", $name-сан").replace("{имя}", name)

@@ -136,7 +136,8 @@ object Texts {
     const val signIn = "Войти"
     const val accountSoon = "Вход ещё не готов. С ним прогресс можно будет перенести на другой телефон."
     fun version(v: String) = "Версия $v"
-    const val sources = "Источники и лицензии"
+    const val sources = "Источники"
+    const val privacy = "Конфиденциальность"
 
     const val restart = "Начать заново"
     fun restartTitle(all: Boolean) = if (all) "Стереть всё" else "Новая ферма"

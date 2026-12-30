@@ -80,6 +80,19 @@ object Preview {
         for (p in all) at(fit.x + p.x * fit.scale, fit.y + p.y * fit.scale, fit.scale * p.scale, p.lean) { composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, p.alpha.coerceIn(0f, 1f)); draw(p.sprite); composite = AlphaComposite.SrcOver }
     }
 
+    /** The cover of the page in Google Play, 1024 × 500: the village, and the name on the side where it is calm. */
+    fun cover(save: Save, now: Long, f: File, title: List<String>, about: List<String>) = image(1024, 500, f) {
+        val k = 1.5f; val ox = 772f; val oy = 112f
+        color = Color(Village.GRASS); fillRect(0, 0, 1024, 500)
+        for (p in FarmScene.build(save, now, 1.3f, View(-ox / k, -oy / k, (1024 - ox) / k, (500 - oy) / k), null, news = false, open = 0f, trouble = null)) at(ox + p.x * k, oy + p.y * k, k * p.scale, p.lean) { draw(p.sprite) }
+        color = Color(0x55FFFFFF, true); fill(java.awt.geom.Ellipse2D.Float(-548f, -290f, 990f, 1080f)); color = Color(0xFFFAF0); fill(java.awt.geom.Ellipse2D.Float(-560f, -290f, 990f, 1080f))
+        val bold = Font.createFont(Font.TRUETYPE_FONT, File(System.getProperty("font").replace("_500", "_800")))
+        setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON); setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
+        var y = 196f
+        font = bold.deriveFont(72f); color = Color(0xE0557A); for (l in title) { drawString(l, 56f, y); y += 80f }
+        font = letters.deriveFont(30f); color = Color(0x4A3B52); y -= 18f; for (l in about) { drawString(l, 58f, y); y += 40f }
+    }
+
     @JvmStatic fun main(a: Array<String>) {
         val dir = File(a[0]).apply { mkdirs() }
         val now = 10_000_000L
@@ -97,6 +110,7 @@ object Preview {
         val rich = busy.copy(deliveries = 9, missions = 6, stock = mapOf(Crop.DAIKON to 9), hearts = Neighbour.entries.associateWith { 300 }, asks = mapOf(Neighbour.TANAKA to Ask(mapOf(Crop.DAIKON to 9), 9, 9), Neighbour.KENTA to Ask(mapOf(Crop.TEA to 12), 9, 9), Neighbour.NATSU to Ask(mapOf(Crop.STRAWBERRY to 12), 9, 9)), orders = listOf(Order(Customer.INN, mapOf(Crop.DAIKON to 9), 40)), plots = busy.plots.mapIndexed { i, p -> if (p.bed != null && i % 3 == 0) p.copy(bed = Balance.FINE_CROPS.toList()[i / 3 % 3], fine = true) else p })
         for (t in TroubleKind.entries) farm(rich, now, 1080, 1500, 200f, 120f, File(dir, "trouble_${t.name.lowercase()}.png"), start = true, trouble = Troubles.start(rich, t, now - 6_000, kotlin.random.Random(3)).let { x -> if (t == TroubleKind.CROWS) x.copy(marks = x.marks.mapIndexed { i, m -> if (i == 0) m.copy(caughtAt = now - 300) else m }) else x })
         farm(rich, now, 1500, 1500, 200f, 120f, File(dir, "village.png"))
+        cover(rich, now, File(dir, "cover.png"), listOf("Японский", "фермер"), listOf("Ферма, на которой", "учат японский"))
         // the house: closed, on the way, open; at the very beginning and in the middle of the game
         for ((i, x) in listOf(Save() to 1f, busy to 0f, busy to .5f, busy to 1f).withIndex()) farm(x.first, now, 1500, 1500, 330f, 330f, File(dir, "home$i.png"), open = x.second)
         image(1100, 1000, File(dir, "rooms.png")) { color = Color(Village.GRASS); fillRect(0, 0, 1100, 1000); at(550f, 330f, 6f) { draw(Home.rooms) } }

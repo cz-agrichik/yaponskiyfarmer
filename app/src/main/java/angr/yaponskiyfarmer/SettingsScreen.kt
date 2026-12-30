@@ -47,11 +47,13 @@ fun SettingsScreen(m: GameModel) = Page(Texts.settings, null, m, "settings") {
         }
         Label(Texts.languageAbout, 14.sp, color = InkSoft)
     }
-    // no accounts yet: when they come, the button starts to work and the same card shows who is in and how to leave
+    // no accounts yet: when they come, the button starts to work and the same card shows who is in and how to leave; a dead button isn't for the store
     Part(Texts.account) {
         Label(Texts.noAccount, 15.sp)
-        Candy({}, Modifier.fillMaxWidth(), enabled = false) { Label(Texts.signIn, 17.sp, bold = true, color = InkSoft) }
-        Label(Texts.accountSoon, 14.sp, color = InkSoft)
+        if (BuildConfig.DEBUG) {
+            Candy({}, Modifier.fillMaxWidth(), enabled = false) { Label(Texts.signIn, 17.sp, bold = true, color = InkSoft) }
+            Label(Texts.accountSoon, 14.sp, color = InkSoft)
+        }
     }
     Part(Texts.restart) {
         var ask by remember { mutableStateOf<Boolean?>(null) }
@@ -61,6 +63,7 @@ fun SettingsScreen(m: GameModel) = Page(Texts.settings, null, m, "settings") {
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(Texts.version(BuildConfig.VERSION_NAME), 13.sp, color = InkSoft, modifier = Modifier.weight(1f))
+        Label(Texts.privacy, 13.sp, bold = true, color = SkyDark, modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { m.openHelp("privacy") }.padding(10.dp, 8.dp))
         Label(Texts.sources, 13.sp, bold = true, color = SkyDark, modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { m.openHelp("sources") }.padding(10.dp, 8.dp))
     }
 }

@@ -81,6 +81,7 @@ class LessonTest {
         fun play(name: String): Talk { var t = Talk.begin(l); while (!t.over) { if (t.ask != null) { assertSame("the name is wanted", t, t.next()); assertTrue(t.options.isEmpty()) }; t = if (t.ask != null) t.tell(name) else if (t.options.isEmpty()) t.next() else t.pick(t.options[0]) }; return t }
         val told = play(" Аня "); val secret = play("")
         assertEquals("Аня", told.name); assertTrue(told.heard <= 6)
+        assertTrue("the voice doesn't get the name", (told.log + Talk.begin(Lessons.all[0], "Аня").log).none { l -> l.aloud.any { "Аня" in it.text || "Аня" in it.seen } })
         assertTrue(told.log.any { it.mine && it.text == "Меня зовут Аня" }); assertTrue(told.log.any { !it.mine && it.text.startsWith("Очень приятно, Аня-сан!") })
         assertTrue(secret.log.none { "сан»" in it.text && "Очень" in it.text }); assertTrue((told.log + secret.log).none { "{" in it.text || it.text.length > 175 })
         assertEquals("both are heard in the chat, in turn", listOf(false, true, false), told.log.take(3).map { it.mine })
