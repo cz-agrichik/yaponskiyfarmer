@@ -113,7 +113,26 @@ object Preview {
         cover(rich, now, File(dir, "cover.png"), listOf("Японский", "фермер"), listOf("Ферма, на которой", "учат японский"))
         // the house: closed, on the way, open; at the very beginning and in the middle of the game
         for ((i, x) in listOf(Save() to 1f, busy to 0f, busy to .5f, busy to 1f).withIndex()) farm(x.first, now, 1500, 1500, 330f, 330f, File(dir, "home$i.png"), open = x.second)
-        image(1100, 1000, File(dir, "rooms.png")) { color = Color(Village.GRASS); fillRect(0, 0, 1100, 1000); at(550f, 330f, 6f) { draw(Home.rooms) } }
+        image(1100, 1000, File(dir, "rooms.png")) { color = Color(Village.GRASS); fillRect(0, 0, 1100, 1000); at(550f, 330f, 6f) { draw(Home.rooms()) } }
+        // what the family gets for petals
+        image(1500, 1560, File(dir, "treats.png")) {
+            color = Color(0xFFF6F2); fillRect(0, 0, 1500, 1560)
+            val font0 = Font.createFont(Font.TRUETYPE_FONT, File(System.getProperty("font")))
+            for ((r, t) in Treat.entries.withIndex()) for ((i, x) in Treats.page(t).styles.withIndex()) {
+                val c = 130f + (if (r % 2 == 0) 0 else 750) + i * 240; val y = r / 2 * 780f + 40
+                val p = Person.entries.firstOrNull { it.treat == t }
+                if (p == null) { at(c, y + 180, 1.35f) { draw(Home.sample(x.id)) }; at(c, y + 330, 1.35f) { draw(Home.rooms(x.id)) } }
+                else { at(c, y + 190, 1.5f) { draw(People.dressed(p, x.id)) }; at(c, y + 560, 1.9f) { draw(People.figure(p, x.id)) } }
+                color = Color(0x4A3B52); font = font0.deriveFont(24f); drawString(x.name, c - fontMetrics.stringWidth(x.name) / 2, y + 640)
+                if (i == 1) { font = font0.deriveFont(30f); val h = "${Treats.page(t).title}, ${t.koto}"; drawString(h, c - fontMetrics.stringWidth(h) / 2, y + 12) }
+            }
+        }
+        farm(rich.copy(treats = mapOf(Treat.TATAMI to "ryukyu", Treat.UNIFORM to "sailor", Treat.WORKWEAR to "overall", Treat.KIMONO to "yukata")), now, 1500, 1500, 330f, 330f, File(dir, "home4.png"), open = 1f)
+        image(1900, 1300, File(dir, "mats.png")) {
+            color = Color(Village.GRASS); fillRect(0, 0, 1900, 1300)
+            for ((i, x) in (listOf(null) + Treats.page(Treat.TATAMI).styles.map { it.id }).withIndex()) at(470f + i % 2 * 940, 220f + i / 2 * 620, 5f) { draw(Home.rooms(x)) }
+            for ((i, x) in Treats.page(Treat.TATAMI).styles.withIndex()) at(1000f + i * 5, 90f + i * 560, 1.2f) { draw(Home.sample(x.id)) }
+        }
         // the lessons' blackboards, as LessonScreen puts them together
         for ((k, id) in listOf("syllables", "hiragana", "combos", "scripts", "desu", "not", "kore", "verb", "where", "adjectives", "home", "katakana").withIndex()) image(720, 700, File(dir, "class${k.toString().padStart(2, '0')}.png")) {
             val l = Lessons.byId.getValue(id); val x = l.scenes.flatMap { it.says }.filter { it.board != null }.maxBy { it.board!!.rows.size * 10 + it.board!!.rows.maxOf { r -> r.size } }

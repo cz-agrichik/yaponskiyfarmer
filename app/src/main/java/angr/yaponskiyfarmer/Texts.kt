@@ -14,6 +14,9 @@ import angr.yaponskiyfarmer.core.game.Neighbours
 import angr.yaponskiyfarmer.core.game.Orders
 import angr.yaponskiyfarmer.core.game.Save
 import angr.yaponskiyfarmer.core.game.Seed
+import angr.yaponskiyfarmer.core.game.Style
+import angr.yaponskiyfarmer.core.game.Treat
+import angr.yaponskiyfarmer.core.game.Treats
 import angr.yaponskiyfarmer.core.game.Trouble
 import angr.yaponskiyfarmer.core.game.TroubleKind
 import angr.yaponskiyfarmer.core.game.Troubles
@@ -47,14 +50,18 @@ import kotlin.math.roundToInt
 /** All the words the player reads. */
 object Texts {
     // «котодама» is the name of the learning currency; to rename it — change it here
+    /** «Не хватает» so many. */
+    private fun short(n: Int) = "$n ${if (n % 10 == 1 && n % 100 != 11) "лепестка" else "лепестков"}"
     fun koto(n: Int) = "$n ${plural(n, "лепесток", "лепестка", "лепестков")}"
 
-    fun hint(h: Hint, t: Task) = when (h) {
+    fun hint(h: Hint, t: Task, s: Save) = when (h) {
         Hint.HARVEST -> "Созрело! Проведите пальцем по полям — соберём урожай."
         Hint.MISSION -> "Миссия выполнена! Нажмите на полоску вверху: там новое растение."
         Hint.ORDER -> "Кому-то уже можно отдать. Нажмите на того, над кем восклицательный знак, или на «Заказы»."
         Hint.SOW -> "Земля пустует, а в мешочке есть семена. Нажмите «Семена» и возьмите, какие нравятся."
         Hint.SHOP -> "Земля пустует, и семена кончились. Нажмите «Семена», а там «В лавку»."
+        Hint.TREAT -> "Лепестков хватает на ${Treats.page(Treats.due(s).first()).short}! Нажмите на миссию вверху и выбирайте."
+        Hint.SAVE -> Treats.due(s).first().let { "Урожая для миссии достаточно. На ${Treats.page(it).short} не хватает ещё ${short(it.koto - s.koto)}: самое время поучиться." }
         Hint.OPEN -> "Хватает на новый участок! Нажмите на любой заросший."
         Hint.STUDY -> when (t) {
             is Task.Talk -> if (t.lesson === Lessons.hello) "Всё растёт. Самое время познакомиться с Сика-сэнсэем." else "В школе новый урок: «${t.lesson.title}». Всё растёт, самое время сходить."
@@ -296,6 +303,14 @@ object Texts {
     fun missionCount(done: Int, all: Int) = "Собрано $done из $all"
     fun opens(c: Crop) = "Откроется: ${c.ru.what}"
     const val newCrop = "Новое растение!"
+    // what the family gets for petals; what is told about each thing is in village/treats.txt
+    fun savingFor(t: Treat) = "На ${Treats.page(t).short}"
+    const val choose = "Выбрать"
+    fun chosen(x: Style) = "Куплено: «${x.name}»"
+    const val treatsLeft = "Обновки для семьи"
+    fun petalsShort(n: Int) = "Не хватает ${short(n)}. Их дают за верные ответы."
+    const val buyTreat = "Купить"
+    const val toMission = "Назад"
     const val take = "Открыть"
     const val missionsOver = "Все растения открыты"
 

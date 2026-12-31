@@ -14,9 +14,9 @@ enum class Neighbour(val after: Int) {
     NATSU(2),
 }
 
-/** What a neighbour asks for: [goods] for [coins] and [hearts]. [line] — which of their reasons they tell. */
+/** What a neighbour asks for: [goods] and some petals ([koto]) for [coins] and [hearts]. [line] — which of their reasons they tell. */
 @Serializable
-data class Ask(override val goods: Map<Crop, Int>, override val coins: Int, val hearts: Int, val line: Int = 0, override val from: Long = 0) : Wish
+data class Ask(override val goods: Map<Crop, Int>, override val coins: Int, val hearts: Int, val line: Int = 0, override val from: Long = 0, override val koto: Int = 0) : Wish
 
 /**
  * The neighbours pay partly in coins and partly in hearts; one heart is worth one coin.
@@ -59,6 +59,6 @@ object Neighbours {
         // both are drawn by themselves: how generous the neighbour is on the whole, and how much of it is coins
         val all = plain * (1 + rnd.nextDouble() * Balance.ASK_UP / 100)
         val coins = plain * (Balance.ASK_PAYS.first + (Balance.ASK_PAYS.second - Balance.ASK_PAYS.first) * rnd.nextDouble())
-        return Ask(goods, coins.roundToInt(), (all.roundToInt() - coins.roundToInt()).coerceAtLeast(1), rnd.nextInt(1000), from)
+        return Ask(goods, coins.roundToInt(), (all.roundToInt() - coins.roundToInt()).coerceAtLeast(1), rnd.nextInt(1000), from, Balance.askKoto(goods))
     }
 }

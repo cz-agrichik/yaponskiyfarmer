@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import angr.yaponskiyfarmer.core.game.Tutorial
 import java.io.File
@@ -21,7 +22,7 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         model = GameModel(File(filesDir, "save.json"), Voice(applicationContext))
         setContent {
-            FarmerTheme { Large {
+            FarmerTheme { Large { CompositionLocalProvider(LocalWardrobe provides model.save.treats) {
                 BackHandler(enabled = model.canGoBack) { model.back() }
                 // each place keeps where it was scrolled to: back from the grammar — to the same line of the story
                 val keeper = rememberSaveableStateHolder()
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
                         is Place.Help -> HelpScreen(model, p.article)
                     }
                 }
-            } }
+            } } }
         }
     }
 

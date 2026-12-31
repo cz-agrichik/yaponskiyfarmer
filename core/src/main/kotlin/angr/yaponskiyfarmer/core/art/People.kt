@@ -1,10 +1,16 @@
 package angr.yaponskiyfarmer.core.art
 
+import angr.yaponskiyfarmer.core.art.Clothes.below
+import angr.yaponskiyfarmer.core.art.Clothes.top
 import angr.yaponskiyfarmer.core.game.Neighbour
+import angr.yaponskiyfarmer.core.game.Treat
 
 /** The family and the neighbours; [MORI], the priest of the little shrine, isn't in the game for now. The faces and names are stand-ins until real pictures come (README, «Долг: графика»). */
 enum class Person {
     DAD, GIRL, GRANNY, TANAKA, KENTA, MORI, NATSU;
+    /** What this one may get new; the skin is that of the face. */
+    val treat: Treat? get() = when (this) { GIRL -> Treat.UNIFORM; DAD -> Treat.WORKWEAR; GRANNY -> Treat.KIMONO; else -> null }
+    internal val skin: Int get() = when (this) { GIRL -> 0xFFE3D0; DAD -> 0xFBD9C0; GRANNY -> 0xFBDCC6; else -> 0xF3C7AE }
     companion object {
         val family = listOf(DAD, GIRL, GRANNY)
         fun of(n: Neighbour) = when (n) { Neighbour.TANAKA -> TANAKA; Neighbour.KENTA -> KENTA; Neighbour.NATSU -> NATSU }
@@ -12,25 +18,28 @@ enum class Person {
 }
 
 object People {
-    /** Head and shoulders, about −60…60 × −95…100; [happy] — the eyes laugh. */
-    fun portrait(p: Person, happy: Boolean): Sprite = portraits.getValue(p to happy)
-    private val portraits = Person.entries.flatMap { p -> listOf(true, false).map { h -> (p to h) to sprite { body(p); head(p, h) } } }.toMap()
+    private val cache = HashMap<String, Sprite>()
+    private fun kept(key: String, draw: SpriteBuilder.() -> Unit): Sprite = synchronized(cache) { cache.getOrPut(key) { sprite(draw) } }
+
+    /** Head and shoulders, about −60…60 × −95…100; [happy] — the eyes laugh. [wears] — Style.id; null — what they came in. */
+    fun portrait(p: Person, happy: Boolean, wears: String? = null): Sprite = kept("$p $happy $wears") { body(p, wears); head(p, happy) }
+
+    /** From head to foot, to choose the clothes by: about −52…52 × −95…161. */
+    fun dressed(p: Person, wears: String): Sprite = kept("$p in $wears") { below(wears, p.skin); body(p, wears); head(p, true) }
 
     /** The little figure for the field; (0, 0) — between the feet, about 45 high. */
-    fun figure(p: Person): Sprite = figures.getValue(p)
-    private val figures = Person.entries.associateWith { p ->
-        sprite {
-            val s = when (p) { Person.DAD -> 1.05; Person.GIRL -> .84; Person.GRANNY -> .98; Person.TANAKA -> .97; Person.KENTA, Person.MORI -> 1.04; Person.NATSU -> 1.0 }
-            ellipse(0x7FB556, 0, 0, 11 * s, 4 * s)
-            at(0, -34 * s, .34 * s) {
-                for (x in listOf(-22, 6)) fill(0x4A4A66, "M$x 74h16v20q0 6-6 6h-4q-6 0-6-6Z")
-                at(0, 22, .68) { body(p) }
-                head(p, false)
-            }
+    fun figure(p: Person, wears: String? = null): Sprite = kept("$p small $wears") {
+        val s = when (p) { Person.DAD -> 1.05; Person.GIRL -> .84; Person.GRANNY -> .98; Person.TANAKA -> .97; Person.KENTA, Person.MORI -> 1.04; Person.NATSU -> 1.0 }
+        ellipse(0x7FB556, 0, 0, 11 * s, 4 * s)
+        at(0, -34 * s, .34 * s) {
+            for (x in listOf(-22, 6)) fill(if (wears == null) 0x4A4A66 else Clothes.legs(wears), "M$x 74h16v20q0 6-6 6h-4q-6 0-6-6Z")
+            at(0, 22, .68) { body(p, wears) }
+            head(p, false)
         }
     }
 
-    private fun SpriteBuilder.body(p: Person) {
+    private fun SpriteBuilder.body(p: Person, wears: String?) {
+        if (wears != null) { top(wears, p.skin); return }
         val (shirt, extra) = when (p) { Person.DAD -> 0x8FB8A0 to 0xFFF7E8; Person.GIRL -> 0xFFFFFF to 0x5F8FD0; Person.GRANNY -> 0xA78BC4 to 0xF7E8F2; Person.TANAKA -> 0x6E9B7A to 0xFFFFFF; Person.KENTA -> 0x3E5C8F to 0xF2B84B; Person.MORI -> 0xF7F5F0 to 0x6CB7B4; Person.NATSU -> 0xF2A03D to 0xFFFFFF }
         fill(shirt, "M-50 100Q-50 56-18 48H18Q50 56 50 100Z")
         fill(0xF3C7AE, "M-10 36H10V50Q0 60-10 50Z")
@@ -43,8 +52,8 @@ object People {
             Person.NATSU -> { fill(extra, "M-50 100Q-50 56-18 48H18Q50 56 50 100Z"); fill(0xF3C7AE, "M-11 46H11V52Q0 62-11 52Z"); fill(shirt, "M-28 100V54h11V70H17V54h11V100Z"); fill(0xD9852A, "M-10 80H10V92H-10Z"); ellipse(0xFFE9A8, -22, 70, 3); ellipse(0xFFE9A8, 22, 70, 3) }
             // the uniform and the strap of the bag
             Person.KENTA -> { fill(0xFFFFFF, "M-14 48L0 62L14 48L9 45H-9Z"); fill(0x2B4470, "M-18 48L-5 64L-14 70L-27 52Z"); fill(0x2B4470, "M18 48L5 64L14 70L27 52Z"); stroke(0x9A6B45, 7, "M-34 56L30 100"); for (y in listOf(74, 90)) ellipse(extra, 6, y, 3.2) }
-            Person.MORI -> { fill(extra, "M-50 100Q-50 86-46 80Q-20 74-4 60L0 66L4 60Q20 74 46 80Q50 86 50 100Z"); fill(0xFFFFFF, "M-20 48L4 74L-3 80L-29 53Z"); fill(0xFFFFFF, "M20 48L-4 74L3 80L29 53Z"); stroke(0xD8D3C6, 1.6, "M-20 48L4 74M20 48L2 68"); stroke(0xF6E3A6, 2.4, "M-44 90Q0 80 44 90") }
-            Person.GRANNY -> { fill(extra, "M-20 48L14 100H2L-28 52Z M20 48L-8 92L-14 84L12 48Z"); fill(0xFFFFFF, "M-50 100Q-50 92-46 82H46Q50 92 50 100Z") }
+            Person.MORI -> { fill(extra, "M-50 100Q-50 86-46 80Q-20 74-4 60L0 66L4 60Q20 74 46 80Q50 86 50 100Z"); fill(0xFFFFFF, "M-20 48L4 74L-3 80L-29 53Z"); fill(0xFFFFFF, "M20 48L-4 74L3 80L29 53Z"); stroke(0xD8D3C6, 1.6, "M20 48L-4 74M-20 48L-2 68"); stroke(0xF6E3A6, 2.4, "M-44 90Q0 80 44 90") }
+            Person.GRANNY -> { fill(extra, "M20 48L-14 100H-2L28 52Z M-20 48L8 92L14 84L-12 48Z"); fill(0xFFFFFF, "M-50 100Q-50 92-46 82H46Q50 92 50 100Z") }
         }
     }
 

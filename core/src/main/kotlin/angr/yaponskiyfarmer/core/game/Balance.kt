@@ -41,6 +41,8 @@ object Balance {
     val ASK_PAYS = .3 to .6          // coins alone: such a part of the plain price; the rest is hearts
     val ASK_PART = .1 to .3
     const val ASK_MOST = 8
+    var ASK_KOTO = 1 to 1            // petals besides the goods: so many, and so many more for each square it takes to grow them
+    fun askKoto(goods: Map<Crop, Int>) = ASK_KOTO.first + goods.entries.sumOf { (c, n) -> n / c.harvest } * ASK_KOTO.second
     var ASK_WAIT_MS = 10 * 60_000L   // they don't ask every minute: nobody becomes a friend in one evening
     /** How many hearts it takes to each level of friendship, all in all. */
     var LEVELS = listOf(50, 250, 900, 2700, 7000)
@@ -48,6 +50,9 @@ object Balance {
     var LEVEL_WAIT = 15              // …and Natsu, whose gift is the shorter wait for the next order from the town
     const val FIRST_ORDER = 12       // rice: exactly the first harvest
     const val FIRST_ORDER_COINS = 30 // more than the seeds for the first bought square cost
+
+    // what the family gets on the way to a new crop, in petals: docs/BALANCE.md
+    var TREAT_KOTO = mapOf(Treat.TATAMI to 40, Treat.UNIFORM to 80, Treat.WORKWEAR to 120, Treat.KIMONO to 160)
 
     // the rain: all that grows gets ripe sooner
     const val RAIN_KOTO = 10

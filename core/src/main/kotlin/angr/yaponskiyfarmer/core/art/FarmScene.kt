@@ -8,6 +8,7 @@ import angr.yaponskiyfarmer.core.game.Neighbour
 import angr.yaponskiyfarmer.core.game.Neighbours
 import angr.yaponskiyfarmer.core.game.Orders
 import angr.yaponskiyfarmer.core.game.Save
+import angr.yaponskiyfarmer.core.game.Treat
 import angr.yaponskiyfarmer.core.game.Trouble
 import kotlin.math.abs
 import kotlin.math.sin
@@ -58,15 +59,15 @@ object FarmScene {
 
         val half = Balance.HOUSE / 2f
         // the roof and the walls rise and melt away; the room is under them
-        if (open > 0f) stand(Home.rooms, 0f, 0f, depth = half * 2 - .01f)
+        if (open > 0f) stand(Home.rooms(s.treats[Treat.TATAMI]), 0f, 0f, depth = half * 2 - .01f)
         if (open < 1f) stand(Art.house, 0f, 0f, depth = half * 2, up = open * 16f, alpha = 1f - open)
         stand(Art.sakura, Balance.HOUSE + .55f, -.5f, lean = wind)
         stand(Art.sakura, -.5f, Field.SIZE - .1f, scale = .9f, lean = wind)
         stand(Art.bush, Field.SIZE + .1f, -.45f); stand(Art.bush, -.5f, .3f, scale = .8f)
         fun hop(phase: Float) = abs(sin(seconds * 1.7f + phase)) * 1.6f
-        stand(People.figure(Person.GRANNY), -.42f, Balance.HOUSE + .35f, up = hop(0f))
-        stand(People.figure(Person.DAD), -.42f, Balance.HOUSE + 1.45f, up = hop(1f))
-        stand(People.figure(Person.GIRL), -.42f, Balance.HOUSE + 2.15f, up = hop(2f) * 2f)
+        stand(People.figure(Person.GRANNY, s.treats[Person.GRANNY.treat]), -.42f, Balance.HOUSE + .35f, up = hop(0f))
+        stand(People.figure(Person.DAD, s.treats[Person.DAD.treat]), -.42f, Balance.HOUSE + 1.45f, up = hop(1f))
+        stand(People.figure(Person.GIRL, s.treats[Person.GIRL.treat]), -.42f, Balance.HOUSE + 2.15f, up = hop(2f) * 2f)
         for (v in 0 until Field.SIZE) for (u in 0 until Field.SIZE) {
             val p = s.plots[Field.index(u, v)]
             if (p.sownAt == null || p.bed == null || Field.isHouse(u, v)) continue

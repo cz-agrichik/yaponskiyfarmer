@@ -113,6 +113,9 @@ data class Save(
     val bag: Map<String, Int> = mapOf(Crop.RICE.name to Balance.START_PLOTS),
     /** What the village has told already: Chat.id. */
     val heard: Set<String> = emptySet(),
+    // since 0.13
+    /** What the family has got for petals, and which of the three: Style.id. */
+    val treats: Map<Treat, String> = emptyMap(),
 ) {
     fun pace(k: Strand): Pace = plan[k] ?: Pace.NORMAL
     fun learns(k: Strand): Boolean = pace(k) != Pace.OFF
@@ -140,7 +143,7 @@ data class Save(
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {
-        const val VERSION = 14
+        const val VERSION = 15
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         /** null — the text is not a save (or not of this field's size). */
         fun fromJson(text: String): Save? =
@@ -201,6 +204,8 @@ data class Save(
             if (s.version < 13) s = lesson { if (it > Tutorial.Step.SHOP.ordinal) it + 1 else it }.copy(version = 13, hearts = s.hearts.mapValues { (_, n) -> maxOf(n, LEVELS_0_11.count { n >= it }.let { if (it == 0) 0 else Balance.LEVELS[it - 1] }) })
             // 0.12 → 0.12.1: Natsu instead of the priest, see renamed()
             if (s.version < 14) s = s.copy(version = 14)
+            // 0.12 → 0.13: the neighbours want some petals, too; what they ask for now stays as it is
+            if (s.version < 15) s = s.copy(version = 15)
             return s
         }
         private val LEVELS_0_11 = listOf(40, 200, 700, 2000, 5000)
@@ -311,7 +316,8 @@ object Farm {
 
     // ---------------------------------------------------------------- grandma
 
-    enum class Hint { HARVEST, MISSION, ORDER, SOW, SHOP, OPEN, STUDY, WAIT }
+    /** TREAT — there are petals enough for what the mission waits for; SAVE — it is the petals that are missing. */
+    enum class Hint { HARVEST, MISSION, ORDER, SOW, SHOP, TREAT, SAVE, OPEN, STUDY, WAIT }
 
     fun hint(s: Save, now: Long): Hint {
         val looks = s.plots.indices.map { look(s, it, now) }
@@ -321,6 +327,8 @@ object Farm {
             Look.BARE in looks -> if (s.bag.values.sum() > 0) Hint.SOW else Hint.SHOP
             (s.orders + s.asks.values).any { Orders.ready(s, it, now) } -> Hint.ORDER
             s.signs.isEmpty() -> Hint.STUDY
+            Treats.due(s).firstOrNull()?.let { s.koto >= it.koto } == true -> Hint.TREAT
+            Missions.full(s) -> Hint.SAVE
             Look.CLOSED in looks && (s.koto >= s.landKoto || s.coins >= s.landCoins) -> Hint.OPEN
             s.koto < Balance.RAIN_KOTO || Course.next(s) != Task.Rest -> Hint.STUDY
             else -> Hint.WAIT

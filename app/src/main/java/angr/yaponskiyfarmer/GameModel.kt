@@ -61,6 +61,8 @@ sealed interface Sheet {
     /** A new level of friendship. */
     data class Level(val who: Neighbour, val level: Int) : Sheet
     data object Mission : Sheet
+    /** One of three for the family. */
+    data class Choice(val of: Treat) : Sheet
     data object Test : Sheet
 }
 
@@ -209,6 +211,12 @@ class GameModel(private val file: File, val voice: Voice) {
     }
     fun refuse(n: Int) = Orders.refuse(save, n, now())?.let { put(it) }
     fun takeMission() { Missions.take(save)?.let { put(it) } }
+    /** Bought; the mats are worth a look at once, the clothes are on already. */
+    fun buy(x: Style) {
+        put(Treats.buy(save, x) ?: return)
+        sheet = null; hand = null; inside = x.of == Treat.TATAMI
+        tell(Treats.page(x.of).thanks, 10_000)
+    }
     fun rain() = Farm.rain(save, now())?.let { put(it) }
 
     private fun float(text: String, i: Int) = float(text, i % Field.SIZE + .5f, i / Field.SIZE + .5f)
@@ -224,7 +232,8 @@ class GameModel(private val file: File, val voice: Voice) {
     var trouble by mutableStateOf<Trouble?>(null); private set
     /** What came of the last one; it is read for a few seconds. */
     var news by mutableStateOf<String?>(null); private set
-    private var newsAt = 0L
+    private var newsTill = 0L
+    private fun tell(text: String, ms: Long = 6_000) { news = text; newsTill = now() + ms }
     /** So much quiet is left, ms: it goes only while the player looks at the farm. The first time they don't wait long. */
     private var quiet = 45_000L
     private var ticked = 0L
@@ -237,13 +246,13 @@ class GameModel(private val file: File, val voice: Voice) {
         trouble = t
         if (t.overAt == null) return
         quiet = chance.nextLong(Balance.TROUBLE_EVERY_MS.first, Balance.TROUBLE_EVERY_MS.last)
-        news = Texts.troubleOver(t); newsAt = now()
+        tell(Texts.troubleOver(t))
         val s = Troubles.end(save, t)
         if (t.kind == TroubleKind.LAUNDRY) liked(Neighbour.TANAKA, s) else put(s)
     }
     private fun live() {
         val t = now(); val gap = (t - ticked).coerceIn(0, 1000); ticked = t
-        if (news != null && t - newsAt > NEWS_MS) news = null
+        if (news != null && t !in newsTill - 60_000..newsTill) news = null      // the clock may be put back
         val x = trouble
         if (x == null) {
             if (sheet == null && !inside && hand == null) quiet -= gap
@@ -413,5 +422,5 @@ class GameModel(private val file: File, val voice: Voice) {
         return Save()
     }
 
-    companion object { const val FLOAT_MS = 1600L; const val NEWS_MS = 6000L; const val NAME_MAX = 16 }
+    companion object { const val FLOAT_MS = 1600L; const val NAME_MAX = 16 }
 }

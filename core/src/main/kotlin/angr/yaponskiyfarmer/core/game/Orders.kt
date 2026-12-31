@@ -9,7 +9,7 @@ import kotlin.random.Random
 enum class Customer { ONIGIRI, SCHOOL, INN, STATION, TEAHOUSE, SHOP, HOTEL, FIRM }
 
 /** Something asked for: [goods] for [coins]. [from] — when it comes up: there is always a while between two of them. */
-interface Wish { val goods: Map<Crop, Int>; val coins: Int; val from: Long }
+interface Wish { val goods: Map<Crop, Int>; val coins: Int; val from: Long; /** Petals it takes besides the goods. */ val koto: Int get() = 0 }
 
 /** An order for money. */
 @Serializable
@@ -21,7 +21,7 @@ data class Order(val who: Customer, override val goods: Map<Crop, Int>, override
  */
 object Orders {
     /** Is it on the board already, and is there enough in the barn? */
-    fun ready(s: Save, o: Wish, now: Long) = o.from <= now && o.goods.all { (c, n) -> s.has(c) >= n }
+    fun ready(s: Save, o: Wish, now: Long) = o.from <= now && s.koto >= o.koto && o.goods.all { (c, n) -> s.has(c) >= n }
 
     /** Every empty place gets an order. */
     fun fill(save: Save): Save {
@@ -37,8 +37,8 @@ object Orders {
     }
     /** How long the next order takes to come: friends of Natsu wait less. */
     fun wait(s: Save): Long = Balance.ORDER_WAIT_MS * (100 - Neighbours.gift(s, Neighbour.NATSU)) / 100
-    /** The goods leave the barn, the coins come. */
-    internal fun hand(s: Save, o: Wish) = s.copy(stock = o.goods.entries.fold(s.stock) { m, (c, k) -> m.plus(c, -k) }, coins = s.coins + o.coins, deliveries = s.deliveries + 1)
+    /** The goods leave the barn, and the petals the purse; the coins come. */
+    internal fun hand(s: Save, o: Wish) = s.copy(stock = o.goods.entries.fold(s.stock) { m, (c, k) -> m.plus(c, -k) }, coins = s.coins + o.coins, koto = s.koto - o.koto, deliveries = s.deliveries + 1)
 
     fun refuse(s: Save, n: Int, now: Long): Save? = if (s.orders.getOrNull(n)?.let { it.from <= now } != true) null else replace(s, n, now + wait(s))
 

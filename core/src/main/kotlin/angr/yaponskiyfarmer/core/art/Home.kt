@@ -4,7 +4,7 @@ import angr.yaponskiyfarmer.core.game.Balance
 
 /**
  * The house from inside, for when the roof is off; in the same place and of the same size as Art.house. The family has only just moved in:
- * six tatami mats, bare walls and three pairs of shoes by the door. Furniture will come here as sprites of its own, over the floor.
+ * six old mats, bare walls and three pairs of shoes by the door. New mats — Treat.TATAMI. Furniture will come here as sprites of its own, over the floor.
  */
 object Home {
     private const val A = .16f                       // the walls, as in Art.house
@@ -15,7 +15,18 @@ object Home {
     private const val DOOR0 = .46f
     private const val DOOR1 = 1.54f
 
-    val rooms: Sprite = sprite {
+    /** How the mats look: two shades (the light falls differently along and across), the weave, the cloth edge (null — none). */
+    private class Mats(val along: Int, val across: Int, val weave: Int, val edge: Int?)
+    private val old = Mats(0xD9C183, 0xCFB676, 0xBC9F5E, 0x9A8B6A)          // null: what was in the house when they moved in
+    private val kinds = mapOf("edged" to Mats(0xCBDB93, 0xBFD085, 0xADC073, 0x3F7050), "ryukyu" to Mats(0xD2DD9F, 0xB2C67F, 0xA3B870, null), "washi" to Mats(0xB4C3D6, 0xA5B6CC, 0x92A5BE, 0x3F5378))
+
+    private val floors = HashMap<String?, Sprite>()
+    /** The room with the mats of a Style of Treat.TATAMI; null — the old ones, worn through. */
+    fun rooms(mats: String? = null): Sprite = synchronized(floors) { floors.getOrPut(mats) { room(mats) } }
+    /** The mats alone, for choosing: (0, 0) — the middle. */
+    fun sample(mats: String): Sprite = sprite { val (x, y) = Iso.p(U0 + 2 * K, V0 + 1.5f * K, FLOOR); at(-x, -y) { val e = .05f; poly(0xC4935F, Iso.p(U0 - e, V0 - e, FLOOR), Iso.p(U0 + 4 * K + e, V0 - e, FLOOR), Iso.p(U0 + 4 * K + e, V0 + 3 * K + e, FLOOR), Iso.p(U0 - e, V0 + 3 * K + e, FLOOR)); mats(mats) } }
+
+    private fun room(mats: String?): Sprite = sprite {
         val n = Balance.HOUSE
         poly(0x86BD5C, Iso.p(.02, .02), Iso.p(n - .02, .02), Iso.p(n - .02, n - .02), Iso.p(.02, n - .02))
         // the two far walls, seen from the room
@@ -37,10 +48,7 @@ object Home {
         // the floor: boards around, the mats in the middle
         poly(0xD9AB78, Iso.p(A, A, FLOOR), Iso.p(B, A, FLOOR), Iso.p(B, B, FLOOR), Iso.p(A, B, FLOOR))
         for (i in 1..5) line(0xC4935F, 1f, A + .02f, STEP + i * .065f, FLOOR, B, STEP + i * .065f, FLOOR)
-        val k = .38f; val u0 = .24f; val v0 = .23f
-        // six mats, laid so that four corners never meet: it is a bad sign
-        for ((x, y, along) in listOf(Triple(0, 0, true), Triple(2, 0, true), Triple(0, 1, false), Triple(1, 1, true), Triple(3, 1, false), Triple(1, 2, true)))
-            mat(u0 + x * k, v0 + y * k, if (along) 2 * k else k, if (along) k else 2 * k, along)
+        mats(mats)
 
         // the entrance: a step down, a stone floor
         poly(0xBDB8AC, Iso.p(DOOR0, STEP, 1), Iso.p(DOOR1, STEP, 1), Iso.p(DOOR1, B, 1), Iso.p(DOOR0, B, 1))
@@ -63,14 +71,34 @@ object Home {
 
     private fun SpriteBuilder.line(c: Int, w: Float, u0: Float, v0: Float, h0: Float, u1: Float, v1: Float, h1: Float) { val (x, y) = Iso.p(u0, v0, h0); val (z, t) = Iso.p(u1, v1, h1); stroke(c, w, "M$x ${y}L$z $t") }
 
-    private fun SpriteBuilder.mat(u: Float, v: Float, l: Float, w: Float, along: Boolean) {
+    private const val K = .38f                       // half a mat
+    private const val U0 = .24f
+    private const val V0 = .23f
+    private fun SpriteBuilder.mats(style: String?) {
+        val m = if (style == null) old else kinds.getValue(style)
+        // the ryukyu ones are halves, each turned across the next one
+        if (m.edge == null) { for (y in 0..2) for (x in 0..3) mat(U0 + x * K, V0 + y * K, K, K, (x + y) % 2 == 0, m); return }
+        // six mats, laid so that four corners never meet: it is a bad sign
+        for ((x, y, along) in listOf(Triple(0, 0, true), Triple(2, 0, true), Triple(0, 1, false), Triple(1, 1, true), Triple(3, 1, false), Triple(1, 2, true)))
+            mat(U0 + x * K, V0 + y * K, if (along) 2 * K else K, if (along) K else 2 * K, along, m)
+        if (style != null) return
+        // worn through where one walks most: a pale path from the door, two holes with the straw out of them
+        fun spot(u: Float, v: Float, r: Float, c: Int, a: Float) { val (x, y) = Iso.p(u, v, FLOOR); ellipse(c, x, y, r * Iso.W, r * Iso.H, alpha = a) }
+        spot(.98f, 1.1f, .30f, 0xEBD9A8, .55f); spot(.9f, .72f, .24f, 0xEBD9A8, .5f); spot(1.5f, .5f, .13f, 0xA98C50, .35f)
+        for ((u, v, r) in listOf(Triple(1.12f, 1.02f, .085f), Triple(.52f, .56f, .06f))) {
+            spot(u, v, r, 0x8F7038, 1f); spot(u + .01f, v + .01f, r * .62f, 0x6E5428, 1f)
+            for ((a, b) in listOf(-.10f to .02f, -.03f to -.10f, .09f to -.05f, .10f to .05f, 0f to .11f)) line(0xE9D49A, 1.1f, u + a * r * 8, v + b * r * 8, FLOOR, u + a * r * 13, v + b * r * 13, FLOOR + 1)
+        }
+    }
+    private fun SpriteBuilder.mat(u: Float, v: Float, l: Float, w: Float, along: Boolean, m: Mats) {
         val i = .008f
         fun part(a: Float, b: Float, c: Float, d: Float, color: Int) = poly(color, Iso.p(a, b, FLOOR), Iso.p(c, b, FLOOR), Iso.p(c, d, FLOOR), Iso.p(a, d, FLOOR))
-        part(u + i, v + i, u + l - i, v + w - i, if (along) 0xD3D79B else 0xC8CD8D)
+        part(u + i, v + i, u + l - i, v + w - i, if (along) m.along else m.across)
         // the weave, and the cloth edges along the long sides
-        for (q in 1..3) if (along) line(0xBFC584, .8f, u + i, v + w * q / 4, FLOOR, u + l - i, v + w * q / 4, FLOOR) else line(0xB6BC79, .8f, u + l * q / 4, v + i, FLOOR, u + l * q / 4, v + w - i, FLOOR)
+        for (q in 1..3) if (along) line(m.weave, .8f, u + i, v + w * q / 4, FLOOR, u + l - i, v + w * q / 4, FLOOR) else line(m.weave, .8f, u + l * q / 4, v + i, FLOOR, u + l * q / 4, v + w - i, FLOOR)
+        val c = m.edge ?: return
         val e = .035f
-        if (along) { part(u + i, v + i, u + l - i, v + i + e, 0x5F7F5B); part(u + i, v + w - i - e, u + l - i, v + w - i, 0x5F7F5B) } else { part(u + i, v + i, u + i + e, v + w - i, 0x5F7F5B); part(u + l - i - e, v + i, u + l - i, v + w - i, 0x5F7F5B) }
+        if (along) { part(u + i, v + i, u + l - i, v + i + e, c); part(u + i, v + w - i - e, u + l - i, v + w - i, c) } else { part(u + i, v + i, u + i + e, v + w - i, c); part(u + l - i - e, v + i, u + l - i, v + w - i, c) }
     }
     private fun SpriteBuilder.shoe(u: Float, v: Float, l: Float, w: Float, c: Int, inside: Int) { line(0x8E897E, w, u + .01f, v + .01f, .6f, u + .01f, v + l + .01f, .6f); line(c, w, u, v, 2.6f, u, v + l, 2.6f); line(inside, w * .55f, u, v - .005f, 3.6f, u, v + l * .3f, 3.6f) }
     private fun SpriteBuilder.geta(u: Float, v: Float) { line(0x8A5A3C, 4.2f, u, v, 1.4f, u, v + .13f, 1.4f); line(0xD9A066, 4.2f, u, v, 3f, u, v + .13f, 3f); line(0xE8536F, 1.3f, u - .022f, v + .03f, 3.4f, u, v + .12f, 3.8f); line(0xE8536F, 1.3f, u + .022f, v + .03f, 3.4f, u, v + .12f, 3.8f) }

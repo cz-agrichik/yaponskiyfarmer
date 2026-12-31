@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ import angr.yaponskiyfarmer.core.art.Art
 import angr.yaponskiyfarmer.core.art.People
 import angr.yaponskiyfarmer.core.art.Person
 import angr.yaponskiyfarmer.core.art.Sprite
+import angr.yaponskiyfarmer.core.game.Treat
 
 // the colours: pastel paper, one bright pink for the main button
 val Ink = Color(0xFF4A3B52)
@@ -116,12 +118,15 @@ fun Pill(icon: Sprite, text: String, modifier: Modifier = Modifier, onClick: (()
     Label(text, 18.sp, bold = true)
 }
 
+/** What the family wears: Save.treats. Every face in the game looks it up here. */
+val LocalWardrobe = compositionLocalOf<Map<Treat, String>> { emptyMap() }
+
 /** A face in a circle. */
 @Composable
-fun Face(p: Person, happy: Boolean, size: androidx.compose.ui.unit.Dp, back: Color = PinkSoft) = Canvas(Modifier.size(size).clip(CircleShape).background(back)) {
+fun Face(p: Person, happy: Boolean, size: androidx.compose.ui.unit.Dp, back: Color = PinkSoft) { val wears = LocalWardrobe.current[p.treat]; Canvas(Modifier.size(size).clip(CircleShape).background(back)) {
     val k = this.size.width / 176f
-    sprite(People.portrait(p, happy), this.size.width / 2, this.size.height * .54f, k)
-}
+    sprite(People.portrait(p, happy, wears), this.size.width / 2, this.size.height * .54f, k)
+} }
 
 @Composable
 fun RoundButton(text: String, onClick: () -> Unit) = Box(Modifier.size(44.dp).clip(CircleShape).background(Paper).clickable(role = Role.Button, onClick = onClick), Alignment.Center) {

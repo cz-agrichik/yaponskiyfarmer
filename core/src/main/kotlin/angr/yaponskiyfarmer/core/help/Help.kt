@@ -9,6 +9,7 @@ import angr.yaponskiyfarmer.core.game.Neighbour
 import angr.yaponskiyfarmer.core.game.Neighbours
 import angr.yaponskiyfarmer.core.game.Seed
 import angr.yaponskiyfarmer.core.game.Save
+import angr.yaponskiyfarmer.core.game.Treats
 import angr.yaponskiyfarmer.core.game.Tutorial
 import angr.yaponskiyfarmer.core.learn.Alphabet
 import angr.yaponskiyfarmer.core.learn.Glyphs
@@ -129,6 +130,7 @@ object Help {
             Block.Story("«Деньги кончаются, — говорит бабушка. — А тот, кому ты принесла дайкон, помнит это лет сорок»."),
             Block.Text("Подружиться можно с тремя людьми, на каждого можно нажать. Танака-сан стоит у своего огорода, внизу слева. Кэнта — у автобусной остановки, вверху слева. Нацу — у грузовика, пока он во дворе. Если кому-то из них что-то нужно, над ним это видно. Восклицательный знак — у вас этого уже хватает."),
             Block.Text("Платят они монетами и сердечками, и **одно сердечко стоит одну монету**. Вместе выходит 100–${100 + Balance.ASK_UP}% обычной цены урожая, монетами из них — ${(Balance.ASK_PAYS.first * 100).roundToInt()}–${(Balance.ASK_PAYS.second * 100).roundToInt()}% цены."),
+            Block.Text("С пустыми руками в гости не ходят, поэтому к урожаю нужны ещё и [[petals|лепестки]]: по одному за каждый участок, с которого он собран, и один сверху. Всего от 2 до ${Balance.askKoto(mapOf(Crop.RICE to Balance.ASK_MOST * Crop.RICE.harvest))}."),
             Block.Text("Сердечки складываются в уровни дружбы. Каждый уровень — прибавка насовсем."),
             Block.Table(listOf("Кто", "Что даёт уровень", "Когда попросит", "Уровень"), listOf(
                 Triple(Neighbour.TANAKA, "Танака-сан", "всё созревает на ${Neighbours.gift(Neighbour.TANAKA, 1)}% быстрее"), Triple(Neighbour.KENTA, "Кэнта, почтальон", "заказы из города на ${Neighbours.gift(Neighbour.KENTA, 1)}% дороже"), Triple(Neighbour.NATSU, "Нацу, водит грузовик", "новые заказы из города приходят на ${Neighbours.gift(Neighbour.NATSU, 1)}% быстрее"),
@@ -149,7 +151,10 @@ object Help {
         Article("missions", "🎯", "Миссии", GAME) { s -> listOf(
             Block.Text("Миссия — большое дело на несколько урожаев. Она считает всё, что вы **вырастили**, а продали или нет — неважно. Поэтому заказы можно развозить смело: счёт от этого не уменьшится."),
             Block.Table(listOf("Вырастить", "Откроется"), Missions.all.mapIndexed { i, x -> listOf((if (i < s.missions) "✓ " else "") + "${x.amount} ${x.crop.ru.many}", x.opens.ru.what) }),
-            Block.Text("Счёт виден слева вверху. Когда полоска заполнится, нажмите на неё, и новое растение ваше. Дальше миссий пока нет, но будут."),
+            Block.Text("Начиная со второй миссии одного урожая мало: семье нужна обновка. Продают их только за [[petals|лепестки]], так что без японского дальше не пройти. На каждую есть три варианта, цена у них одна, выбирайте по вкусу."),
+            Block.Table(listOf("Миссия", "Обновка", "Лепестков"), Missions.all.mapIndexedNotNull { i, x -> x.treat?.let { t -> listOf("${i + 1}", Treats.page(t).title + (Treats.chosen(s, t)?.let { ": «${it.name}»" } ?: ""), "${t.koto}") } }),
+            Block.Text("Купить можно в любой момент, пока идёт миссия: и до урожая, и после. Новые татами видно в доме, если нажать на него, а одежду семья сразу надевает."),
+            Block.Text("Счёт виден слева вверху. Когда всё готово, нажмите на полоску, и новое растение ваше. Дальше миссий пока нет, но будут."),
         ) },
         Article("petals", "🌸", "Лепестки: душа слов", GAME) { listOf(
             Block.Story("В старину верили, что в словах живёт душа, котодама (言霊). Скажешь правильно и от сердца — слово подействует. Бабушка верит до сих пор и здоровается с цветами по утрам. Цветы, надо сказать, растут."),
@@ -164,7 +169,7 @@ object Help {
                 listOf("Знакомство с Сика-сэнсэем, один раз", "${Balance.KOTO_HELLO}"),
                 listOf("Шаги обучения, всего", "${Tutorial.Step.entries.sumOf { it.reward }}"),
             )),
-            Block.Text("Тратят их на [[prices|землю]], [[rain|дождь]] и [[rice|сортовые семена]]. За ошибку лепестки не отнимают."),
+            Block.Text("Тратят их на [[missions|обновки для семьи]], [[prices|землю]], [[rain|дождь]] и [[rice|сортовые семена]], а ещё берут с собой к [[neighbours|друзьям]]. За ошибку лепестки не отнимают."),
         ) },
         Article("coins", "💰", "Монеты", GAME) { listOf(
             Block.Text("Монеты дают за выполненные [[orders|заказы]]. Тратят их на [[rice|семена]] и на [[prices|землю]]."),

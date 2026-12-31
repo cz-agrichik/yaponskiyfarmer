@@ -62,6 +62,7 @@ import angr.yaponskiyfarmer.core.game.Order
 import angr.yaponskiyfarmer.core.game.Orders
 import angr.yaponskiyfarmer.core.game.Save
 import angr.yaponskiyfarmer.core.game.Seed
+import angr.yaponskiyfarmer.core.game.Treats
 import angr.yaponskiyfarmer.core.game.Trouble
 import angr.yaponskiyfarmer.core.game.TroubleKind
 import angr.yaponskiyfarmer.core.game.Tutorial
@@ -163,6 +164,7 @@ fun FarmScreen(m: GameModel) = BoxWithConstraints(Modifier.fillMaxSize()) {
         is Sheet.Chat -> ChatPanel(m, sheet.who)
         is Sheet.Level -> LevelPanel(m, sheet)
         Sheet.Mission -> MissionPanel(m)
+        is Sheet.Choice -> TreatPanel(m, sheet.of)
         Sheet.Test -> TestPanel(m)
         null -> {}
     }
@@ -197,22 +199,25 @@ private fun SeedIcon(x: Seed, size: Dp, modifier: Modifier = Modifier) = Box(mod
 @Composable
 private fun SeedPrice(x: Seed, n: Int, size: TextUnit, color: Color) { Label("${(if (x.fine) x.koto else x.coins) * n}", size, bold = true, color = color); Icon(if (x.fine) Art.kotoIcon else Art.coinIcon, 19.dp) }
 
-/** The mission with its bar; the whole of it is a button. */
+/** The mission with its bar; the whole of it is a button. When the crop is all there and something for the family isn't, it counts the petals for that. */
 @Composable
 private fun MissionChip(m: GameModel, pointed: Boolean) {
-    val x = Missions.now(m.save) ?: return
-    val done = Missions.done(m.save)
-    val count = Missions.grown(m.save)
+    val s = m.save
+    val x = Missions.now(s)
+    val treat = Treats.due(s).firstOrNull()?.takeIf { x == null || Missions.full(s) }
+    if (x == null && treat == null) return
+    val need = treat?.koto ?: x!!.amount; val have = if (treat != null) s.koto.coerceAtMost(need) else Missions.grown(s)
+    val done = have >= need
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.clip(RoundedCornerShape(20.dp)).background(if (done) Gold else Paper.copy(alpha = .94f)).border(3.dp, if (pointed) Pink else Color.Transparent, RoundedCornerShape(20.dp))
                 .clickable(role = Role.Button) { m.sheet = Sheet.Mission }.padding(10.dp, 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Art.icon(x.crop), 26.dp)
+            Icon(if (treat != null) Art.kotoIcon else Art.icon(x!!.crop), 26.dp)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Label(if (done) Texts.newCrop else "${Texts.mission}  $count/${x.amount}", 13.sp, bold = true, color = if (done) Color.White else Ink)
-                Bar(count / x.amount.toFloat(), Modifier.width(96.dp).height(8.dp), if (done) Color.White else Leaf)
+                Label(if (treat != null) "${Texts.savingFor(treat)}  $have/$need" else if (done) Texts.newCrop else "${Texts.mission}  $have/$need", 13.sp, bold = true, color = if (done) Color.White else Ink)
+                Bar(have / need.toFloat(), Modifier.width(96.dp).height(8.dp), if (done) Color.White else if (treat != null) Pink else Leaf)
             }
         }
         if (pointed) Pointer(turn = 90f)
@@ -220,7 +225,7 @@ private fun MissionChip(m: GameModel, pointed: Boolean) {
 }
 
 @Composable
-private fun Bar(part: Float, modifier: Modifier, color: Color = Leaf) = Box(modifier.clip(CircleShape).background(Color(0xFFEDE4E9))) { Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0f, 1f)).clip(CircleShape).background(color)) }
+internal fun Bar(part: Float, modifier: Modifier, color: Color = Leaf) = Box(modifier.clip(CircleShape).background(Color(0xFFEDE4E9))) { Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0f, 1f)).clip(CircleShape).background(color)) }
 
 /** The only way to study from the farm: what exactly — the course knows. The rest is at school. */
 @Composable
@@ -262,8 +267,8 @@ private fun Pointed(on: Boolean, modifier: Modifier, content: @Composable () -> 
 @Composable
 private fun HintCard(m: GameModel, clock: Long, task: Task) = Row(Modifier.clip(RoundedCornerShape(24.dp)).background(Paper.copy(alpha = .95f)).padding(8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     val hint = Farm.hint(m.save, clock)
-    Face(Person.GRANNY, happy = hint in setOf(Farm.Hint.HARVEST, Farm.Hint.MISSION, Farm.Hint.ORDER, Farm.Hint.OPEN), size = 52.dp, back = Color(0xFFEDE4F5))
-    Label(m.news ?: Texts.hint(hint, task), 15.sp, modifier = Modifier.weight(1f))
+    Face(Person.GRANNY, happy = hint in setOf(Farm.Hint.HARVEST, Farm.Hint.MISSION, Farm.Hint.ORDER, Farm.Hint.TREAT, Farm.Hint.OPEN), size = 52.dp, back = Color(0xFFEDE4F5))
+    Label(m.news ?: Texts.hint(hint, task, m.save), 15.sp, modifier = Modifier.weight(1f))
 }
 
 /** While there are seeds in the hand: what they are, how many are left, and the way to put them back. */
@@ -410,7 +415,7 @@ private fun FarmCanvas(m: GameModel, fit: Fit, size: Size, camera: Camera, news:
 
 /** A card at the bottom over the dimmed farm. */
 @Composable
-private fun Panel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Box(
+internal fun Panel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Box(
     Modifier.fillMaxSize().background(Color(0x66403048)).clickable(interactionSource = null, indication = null, onClick = onDismiss), Alignment.BottomCenter,
 ) {
     Column(
@@ -421,13 +426,13 @@ private fun Panel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
-private fun Title(m: GameModel, text: String, article: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun Title(m: GameModel, text: String, article: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Label(text, 21.sp, bold = true)
     Box(Modifier.size(32.dp).clip(CircleShape).background(PinkSoft).clickable { m.openHelp(article) }, Alignment.Center) { Label("?", 17.sp, bold = true, color = Pink) }
 }
 
 @Composable
-private fun Quiet(text: String, onClick: () -> Unit) = Label(text, 16.sp, color = InkSoft, modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(16.dp, 8.dp))
+internal fun Quiet(text: String, onClick: () -> Unit) = Label(text, 16.sp, color = InkSoft, modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(16.dp, 8.dp))
 
 @Composable
 private fun Price(n: Int, icon: Sprite, sign: String = "") { Label("$sign$n", 19.sp, bold = true, color = Color.White); Icon(icon, 23.dp) }
@@ -613,10 +618,15 @@ private fun Bubble(text: String, mine: Boolean) = Row(Modifier.fillMaxWidth(), h
 @Composable
 private fun Goods(m: GameModel, o: Wish, refuse: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for ((c, k) in o.goods) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { Icon(Art.icon(c), 24.dp); Label("${m.save.has(c).coerceAtMost(k)}/$k", 16.sp, bold = true, color = if (m.save.has(c) >= k) LeafDark else Red) }
+        for ((c, k) in o.goods) Needed(Art.icon(c), m.save.has(c), k)
+        if (o.koto > 0) Needed(Art.kotoIcon, m.save.koto, o.koto)
     }
     Label(Texts.another, 14.sp, color = InkSoft, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = refuse).padding(10.dp, 8.dp))
 }
+
+/** What is asked for and how much of it there is. */
+@Composable
+internal fun Needed(icon: Sprite, has: Int, k: Int) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { Icon(icon, 24.dp); Label("${has.coerceAtMost(k)}/$k", 16.sp, bold = true, color = if (has >= k) LeafDark else Red) }
 
 /** A new level of friendship: what the neighbour says and what it gives for good. */
 @Composable
@@ -637,24 +647,6 @@ private fun OrderCard(m: GameModel, n: Int, o: Order, ready: Boolean) = Column(M
     Label(why, 13.sp, color = InkSoft)
     Goods(m, o) { m.refuse(n) }
     if (ready) Candy({ m.deliver(n) }, Modifier.fillMaxWidth(), Leaf, LeafDark) { Label(Texts.deliver, 17.sp, bold = true, color = Color.White) }
-}
-
-@Composable
-private fun MissionPanel(m: GameModel) = Panel({ m.sheet = null }) {
-    val x = Missions.now(m.save)
-    if (x == null) { Label(Texts.missionsOver, 21.sp, bold = true); Quiet(Texts.close) { m.sheet = null }; return@Panel }
-    val done = Missions.done(m.save)
-    Title(m, Texts.missionTitle(x), "missions")
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Face(Person.GRANNY, happy = done, size = 64.dp, back = Color(0xFFEDE4F5))
-        Label(Texts.missionText(x), 14.sp, modifier = Modifier.weight(1f))
-    }
-    Bar(Missions.grown(m.save) / x.amount.toFloat(), Modifier.fillMaxWidth().height(16.dp))
-    Label(Texts.missionCount(Missions.grown(m.save), x.amount), 15.sp, bold = true)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Label(Texts.opens(x.opens), 15.sp, bold = true); Icon(Art.icon(x.opens), 24.dp)
-    }
-    if (done) Candy({ m.takeMission() }, Modifier.fillMaxWidth()) { Label(Texts.take, 18.sp, bold = true, color = Color.White) } else Quiet(Texts.close) { m.sheet = null }
 }
 
 /** Only in debug builds: to look at the game without waiting. */

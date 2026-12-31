@@ -25,9 +25,10 @@ object Showcase {
             plots = plots, name = "Аня", met = true, tutorial = Tutorial.OVER, helpSeen = true, coins = 860, koto = 145, harvests = 90, rains = 30, deliveries = 34, missions = 5, rounds = 40, boughtKoto = 12,
             stock = mapOf(Crop.RICE to 42, Crop.DAIKON to 21, Crop.STRAWBERRY to 28, Crop.SOY to 15, Crop.WASABI to 8, Crop.WATERMELON to 6), grown = mapOf(Crop.WATERMELON to 84),
             orders = listOf(Order(Customer.INN, mapOf(Crop.RICE to 12, Crop.STRAWBERRY to 8, Crop.WASABI to 4), 212), Order(Customer.TEAHOUSE, mapOf(Crop.STRAWBERRY to 16), 74), Order(Customer.SCHOOL, mapOf(Crop.DAIKON to 9, Crop.WATERMELON to 8), 158)),
-            asks = mapOf(Neighbour.TANAKA to Ask(mapOf(Crop.DAIKON to 12), 21, 33), Neighbour.KENTA to Ask(mapOf(Crop.WATERMELON to 10), 60, 75), Neighbour.NATSU to Ask(mapOf(Crop.STRAWBERRY to 12), 19, 34)),
+            asks = mapOf(Neighbour.TANAKA to Ask(mapOf(Crop.DAIKON to 12), 21, 33, koto = 5), Neighbour.KENTA to Ask(mapOf(Crop.WATERMELON to 10), 60, 75, koto = 6), Neighbour.NATSU to Ask(mapOf(Crop.STRAWBERRY to 12), 19, 34, koto = 4)),
             hearts = mapOf(Neighbour.TANAKA to Balance.LEVELS[2] + 140, Neighbour.KENTA to Balance.LEVELS[1] + 210, Neighbour.NATSU to Balance.LEVELS[1] + 90),
             bag = mapOf(Seed(Crop.WATERMELON).key to 6, Seed(Crop.STRAWBERRY, fine = true).key to 3),
+            treats = mapOf(Treat.TATAMI to "ryukyu", Treat.UNIFORM to "sailor", Treat.WORKWEAR to "overall", Treat.KIMONO to "komon"),
             lessons = Lessons.all.map { it.id }.take(16).toSet(), read = emptySet(),
             signs = known(Kana.of(Alphabet.HIRAGANA).map { it.text }), words = known(Words.all.take(120).map { it.id }), kanji = known(Glyphs.all.take(14).map { "${it.sign}" }), phrases = known(Phrases.all.take(20).map { it.id }),
         ))

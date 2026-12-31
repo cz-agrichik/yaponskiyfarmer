@@ -38,7 +38,7 @@ object Teachers {
             fill(0x3E9C9A, "M-52 100Q-52 58-18 48H18Q52 58 52 100Z")
             for ((x, y) in listOf(-36 to 74, -26 to 92, 36 to 74, 27 to 92, -42 to 94, 42 to 94)) { stroke(0xBFE8E2, 2, "M${x - 5} ${y}Q${x - 2.5} ${y - 4} $x ${y}Q${x + 2.5} ${y + 4} ${x + 5} $y") }
             fill(0xE9DCC8, "M-15 34H15V54Q0 70-15 54Z")
-            fill(0xFFFFFF, "M-20 47L10 100H-2L-29 53Z M20 47L-6 92L-13 84L10 47Z")
+            fill(0xFFFFFF, "M20 47L-10 100H2L29 53Z M-20 47L6 92L13 84L-10 47Z")
         }
     }
 

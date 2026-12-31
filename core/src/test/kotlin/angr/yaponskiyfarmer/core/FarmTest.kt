@@ -75,7 +75,10 @@ class FarmTest {
         // coins — 30…60 % of the price, coins and hearts together — 100…150 %, each by itself
         val drawn = (1..400).map { k -> Orders.fill(Save(deliveries = 1, asksMade = k)).asks.getValue(Neighbour.TANAKA).let { val x = Orders.plain(it.goods); it.coins / x to (it.coins + it.hearts) / x } }
         assertTrue(drawn.all { (c, all) -> c in .3 - .09..(.6 + .09) && all in 1 - .09..(1.5 + .09) }); assertEquals(.45, drawn.map { it.first }.average(), .02); assertEquals(1.25, drawn.map { it.second }.average(), .02)
-        s = Neighbours.deliver(s.copy(stock = mapOf(Crop.RICE to 99)), Neighbour.TANAKA, 1000)!!
+        // …and it takes petals: one, and one more for each square
+        assertEquals(a.goods.getValue(Crop.RICE) / Crop.RICE.harvest + 1, a.koto); assertFalse("petals are short", Orders.ready(s.copy(stock = mapOf(Crop.RICE to 99), koto = a.koto - 1), a, 1000)); assertTrue((1..200).all { k -> Orders.fill(Save(deliveries = 1, missions = 6, asksMade = k, plots = List(36) { Plot(open = !Field.isHouse(it)) })).asks.values.all { it.koto in 2..Balance.ASK_MOST + 1 } })
+        s = Neighbours.deliver(s.copy(stock = mapOf(Crop.RICE to 99), koto = 50), Neighbour.TANAKA, 1000)!!
+        assertEquals("the petals are gone", 50 - a.koto, s.koto)
         assertEquals(a.hearts, Neighbours.hearts(s, Neighbour.TANAKA)); assertEquals(a.coins, s.coins)
         val next = s.asks.getValue(Neighbour.TANAKA); assertEquals("not at once", 1000 + Balance.ASK_WAIT_MS, next.from); assertFalse(Orders.ready(s, next, 2000)); assertNull(Neighbours.deliver(s, Neighbour.TANAKA, 2000)); assertTrue(Orders.ready(s, next, next.from))
         assertNull("it hasn't come yet", Neighbours.refuse(s, Neighbour.TANAKA, 2000)); assertEquals("a refusal doesn't hurry it", next.from + Balance.ASK_WAIT_MS, Neighbours.refuse(s, Neighbour.TANAKA, next.from)!!.asks.getValue(Neighbour.TANAKA).from)
@@ -88,7 +91,7 @@ class FarmTest {
         assertEquals("the orders pay more", 1.25, pays(with(Neighbour.KENTA, 5)) / pays(with(Neighbour.KENTA, 5).copy(hearts = emptyMap())), .01)
         fun waits(s: Save) = Orders.fill(s).let { o -> Orders.refuse(o, 1, 1000)!!.orders[1].from - 1000 }
         assertEquals("the orders come sooner", listOf(100, 85, 25), listOf(waits(Save(deliveries = 1)), waits(with(Neighbour.NATSU, 1)), waits(with(Neighbour.NATSU, 5))).map { (it * 100 / Balance.ORDER_WAIT_MS).toInt() })
-        val quick = Orders.fill(with(Neighbour.NATSU, 5).copy(stock = Crop.entries.associateWith { 99 })); assertEquals("after a delivery too", 1000 + Orders.wait(quick), Orders.deliver(quick, 0, 1000)!!.orders[0].from); assertEquals("but not what she asks for herself", 1000 + Balance.ASK_WAIT_MS, Neighbours.deliver(quick, Neighbour.NATSU, 1000)!!.asks.getValue(Neighbour.NATSU).from)
+        val quick = Orders.fill(with(Neighbour.NATSU, 5).copy(stock = Crop.entries.associateWith { 99 }, koto = 99)); assertEquals("after a delivery too", 1000 + Orders.wait(quick), Orders.deliver(quick, 0, 1000)!!.orders[0].from); assertEquals("but not what she asks for herself", 1000 + Balance.ASK_WAIT_MS, Neighbours.deliver(quick, Neighbour.NATSU, 1000)!!.asks.getValue(Neighbour.NATSU).from)
         assertTrue(Balance.LEVELS.zipWithNext().all { (x, y) -> y - x > x })
     }
 
@@ -181,7 +184,7 @@ class FarmTest {
         for ((u, v) in listOf(2.5f to .5f, .5f to 2.5f, 2.5f to 2.5f)) assertEquals(u.toInt() to v.toInt(), FarmScene.squareAt(Iso.x(u, v), Iso.y(u, v)))
         assertFalse("the road", FarmScene.isHouse(0f, -95f)); assertFalse("the yard", FarmScene.isHouse(-120f, 60f))
         val all = View(-9e3f, -9e3f, 9e3f, 9e3f)
-        fun has(open: Float) = FarmScene.build(Save(), 0, 0f, all, open = open).map { it.sprite }.let { (Art.house in it) to (Home.rooms in it) }
+        fun has(open: Float) = FarmScene.build(Save(), 0, 0f, all, open = open).map { it.sprite }.let { (Art.house in it) to (Home.rooms() in it) }
         assertEquals(true to false, has(0f)); assertEquals(true to true, has(.5f)); assertEquals(false to true, has(1f))
     }
 
@@ -224,6 +227,30 @@ class FarmTest {
         assertTrue("the first order is worth it, too", Balance.FIRST_ORDER_COINS / (Balance.FIRST_ORDER * Crop.RICE.price) in 1.0..1.5)
         println("Цены: " + Crop.entries.joinToString { "%s — минута %.2f, урожай за %d мин %.1f, штука %.2f, семена %d".format(it, it.minute, it.growMs / 60_000, it.worth, it.price, Seed(it).coins) })
         for (c in Crop.entries) assertTrue("seeds are a small part of the harvest", Seed(c).coins in 1..(c.worth * .22).toInt().coerceAtLeast(1))
+    }
+
+    /** What the family gets for petals: the way to a new crop goes through it, and there is no other way. */
+    @Test fun treats() {
+        assertEquals("the first one asks only for rice, then the house, the daughter, dad and grandma; the last one is free again", listOf(null, Treat.TATAMI, Treat.UNIFORM, Treat.WORKWEAR, Treat.KIMONO, null), Missions.all.map { it.treat })
+        assertTrue(Treats.styles.let { l -> l.size == 12 && l.map { it.id }.toSet().size == 12 })
+        for (t in Treat.entries) { val p = Treats.page(t); assertEquals(3, p.styles.size); for (x in p.styles) { assertTrue("${x.id}: ${x.about.length}", x.about.length <= 110); assertTrue(x.name.length <= 16 && x.ja.kana.isNotEmpty()); assertFalse(x.ja.kiriji.isBlank()) }; assertTrue(p.why.length <= 160 && p.thanks.length <= 130) }
+        assertEquals(listOf("хэрицукидатами", "рю:кю:татами", "васитатами"), Treats.page(Treat.TATAMI).styles.map { it.ja.kiriji })
+        // all of them can be drawn, each in its own way
+        assertEquals(4, (listOf(null) + Treats.page(Treat.TATAMI).styles.map { it.id }).map { Home.rooms(it) }.toSet().size); assertSame(Home.rooms("washi"), Home.rooms("washi"))
+        for (p in angr.yaponskiyfarmer.core.art.Person.entries) for (x in p.treat?.let { Treats.page(it).styles }.orEmpty()) { val o = angr.yaponskiyfarmer.core.art.People; assertNotSame(o.portrait(p, true), o.portrait(p, true, x.id)); assertTrue(o.dressed(p, x.id).box[3] > 150); assertNotSame(o.figure(p), o.figure(p, x.id)) }
+        val (edged, ryukyu) = Treats.page(Treat.TATAMI).styles; val sailor = Treats.page(Treat.UNIFORM).styles[0]
+        assertNull("not yet", Treats.buy(Save(koto = 999), edged))
+        val s = Save(koto = 50, missions = 1, grown = mapOf(Crop.DAIKON to 80))
+        assertTrue(Missions.full(s)); assertFalse("daikon alone isn't enough", Missions.done(s)); assertNull(Missions.take(s)); assertNull("petals are short", Treats.buy(s.copy(koto = 39), edged)); assertNull("not hers yet", Treats.buy(s, sailor))
+        val b = Treats.buy(s, ryukyu)!!
+        assertEquals(50 - Treat.TATAMI.koto, b.koto); assertEquals(ryukyu, Treats.chosen(b, Treat.TATAMI)); assertNull("once", Treats.buy(b.copy(koto = 99), edged)); assertEquals(b, Save.fromJson(b.toJson()))
+        assertEquals(2, Missions.take(b)!!.missions); assertFalse("the mats alone aren't enough either", Missions.done(b.copy(grown = emptyMap())))
+        // grandma: first the field, then what is missing
+        val idle = Farm.grow(s.copy(signs = mapOf("い" to WordState(2)), deliveries = 1), 0)
+        assertEquals(Farm.Hint.TREAT, Farm.hint(idle, 0)); assertEquals(Farm.Hint.SAVE, Farm.hint(idle.copy(koto = 39), 0)); assertEquals(Farm.Hint.MISSION, Farm.hint(idle.copy(treats = b.treats), 0))
+        // an old save, some missions further: what was missed is still wanted; when all the missions are over it may be bought, too
+        val old = Save.fromJson("""{"version":14,"tutorial":100,"missions":3,"koto":300,"asks":{"TANAKA":{"goods":{"RICE":3},"coins":2,"hearts":4}}}""")!!
+        assertEquals(listOf(Treat.TATAMI, Treat.UNIFORM, Treat.WORKWEAR), Treats.due(old)); assertEquals("asked before — no petals", 0, old.asks.getValue(Neighbour.TANAKA).koto); assertEquals(Treat.entries.toList(), Treats.due(Save(missions = 6))); assertNotNull(Treats.buy(Save(missions = 6, koto = 99), sailor))
     }
 
     @Test fun missions() {
@@ -269,13 +296,13 @@ class FarmTest {
 
     /** Starting over: the farm alone, or the farm and the Japanese. Every field of the save has to be on one of the lists. */
     @Test fun startingOver() {
-        val farm = setOf("version", "plots", "rice", "coins", "koto", "harvests", "rains", "rainedAt", "sold", "tutorial", "tutorialPaid", "helpSeen", "stock", "grown", "orders", "ordersMade", "deliveries", "missions", "boughtKoto", "asks", "asksMade", "hearts", "bag", "heard")
+        val farm = setOf("version", "plots", "rice", "coins", "koto", "harvests", "rains", "rainedAt", "sold", "tutorial", "tutorialPaid", "helpSeen", "stock", "grown", "orders", "ordersMade", "deliveries", "missions", "boughtKoto", "asks", "asksMade", "hearts", "bag", "heard", "treats")
         val japanese = setOf("words", "off", "wanted", "read", "script", "signs", "lessons", "plan", "rounds", "lessonAt", "kanji", "phrases", "cards", "letters", "aloud", "met")
         val person = setOf("name", "language")   // who plays: stays whatever is begun again
         fun fields(s: Save) = kotlinx.serialization.json.Json.parseToJsonElement(s.toJson()).let { it as kotlinx.serialization.json.JsonObject }
         assertEquals("a new field in Save: does it belong to the farm or to the Japanese? See Save.newGame", farm + japanese + person, fields(Save()).keys)
         val s = Orders.fill(Save(plots = Save().plots.map { it.copy(open = true) }, coins = 5, koto = 6, harvests = 7, words = mapOf("mizu" to WordState(2, 5)), rains = 1, tutorial = Tutorial.OVER, tutorialPaid = 9, helpSeen = true, off = setOf("food"), wanted = listOf("neko"), read = setOf("house"), script = "KANA",
-            signs = mapOf("あ" to WordState(3, 4)), stock = mapOf(Crop.RICE to 9), grown = mapOf(Crop.RICE to 99), deliveries = 3, missions = 1, boughtKoto = 4, asks = mapOf(Neighbour.TANAKA to Ask(mapOf(Crop.RICE to 3), 2, 4)), asksMade = 3, hearts = mapOf(Neighbour.TANAKA to 9), bag = mapOf("TEA" to 3), heard = setOf("mori.hat"), lessons = setOf("syllables"), plan = mapOf(angr.yaponskiyfarmer.core.learn.Strand.WORDS to angr.yaponskiyfarmer.core.learn.Pace.MORE), rounds = 12, lessonAt = 7, name = "Аня", kanji = mapOf("山" to WordState(2, 7)), phrases = mapOf("水" to WordState(2, 8)), cards = 20, letters = 8, aloud = false, met = true))
+            signs = mapOf("あ" to WordState(3, 4)), stock = mapOf(Crop.RICE to 9), grown = mapOf(Crop.RICE to 99), deliveries = 3, missions = 1, boughtKoto = 4, asks = mapOf(Neighbour.TANAKA to Ask(mapOf(Crop.RICE to 3), 2, 4)), asksMade = 3, hearts = mapOf(Neighbour.TANAKA to 9), bag = mapOf("TEA" to 3), treats = mapOf(Treat.TATAMI to "washi"), heard = setOf("mori.hat"), lessons = setOf("syllables"), plan = mapOf(angr.yaponskiyfarmer.core.learn.Strand.WORDS to angr.yaponskiyfarmer.core.learn.Pace.MORE), rounds = 12, lessonAt = 7, name = "Аня", kanji = mapOf("山" to WordState(2, 7)), phrases = mapOf("水" to WordState(2, 8)), cards = 20, letters = 8, aloud = false, met = true))
         val before = fields(s); val after = fields(s.newGame()); val new = fields(Save())
         for (f in farm) assertEquals(f, new[f], after[f])
         for (f in japanese) { assertEquals(f, before[f], after[f]); assertNotEquals("$f: nothing to see", new[f], after[f]) }
@@ -290,11 +317,11 @@ class FarmTest {
     @Test fun balance() {
         val plain = Balancer.Games(Balancer.PLAIN); val wise = Balancer.Games(Balancer.MAIN); val greedy = Balancer.Games(Balancer.GREEDY); val alone = Balancer.play(Balancer.NONE)
         println("Вся игра: без карточек ${Balancer.time(alone.end)}, без сорта ${Balancer.time(plain.end)}, с расчётом ${Balancer.time(wise.end)}, всё в семена ${Balancer.time(greedy.end)}")
-        assertTrue("without the cards it is much longer", alone.end == null || alone.end!! > wise.end!! * 4)
+        assertNull("without the cards there is no way beyond the second crop", alone.all); assertEquals(1, alone.missions.size)
         assertTrue("the fine sort helps at first", wise.earned(60) > plain.earned(60) * 1.08); assertTrue("but it isn't the only way", wise.earned(60) < plain.earned(60) * 1.6)
         assertTrue("…and no trap for whoever spends everything on it", greedy.end!! < plain.end!! * 1.35)
         val steps = Missions.all.indices.map { wise.mission(it)!! }.let { m -> m.mapIndexed { i, x -> x - if (i == 0) 0 else m[i - 1] } }
         println("Миссии, минут каждая: $steps"); assertTrue("each new crop takes a little longer than the one before: $steps", steps.drop(1).zipWithNext().all { (a, b) -> b > a })
-        val friend = Balancer.play(Balancer.MAIN, 180); println("Дружба за три часа: ${Neighbour.entries.map { Neighbours.level(friend.at(180).s, it) }}"); assertTrue("friendship can't be hurried", Neighbour.entries.all { Neighbours.level(friend.at(180).s, it) in 2..3 })
+        val friend = Balancer.play(Balancer.MAIN, 180); println("Дружба за три часа: ${Neighbour.entries.map { Neighbours.level(friend.at(180).s, it) }}"); assertTrue("friendship can't be hurried", Neighbour.entries.all { Neighbours.level(friend.at(180).s, it) in 1..3 })
     }
 }
