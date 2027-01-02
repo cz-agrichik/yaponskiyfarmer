@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
                         is Place.Lesson -> LessonScreen(model)
                         Place.Grammar -> GrammarScreen(model)
                         Place.Ideas -> IdeasScreen(model)
+                        Place.Patterns -> PatternsScreen(model)
                         Place.Settings -> SettingsScreen(model)
                         Place.Learn -> LearnScreen(model)
                         Place.Words -> WordsScreen(model)

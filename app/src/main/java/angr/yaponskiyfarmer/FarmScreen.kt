@@ -108,7 +108,7 @@ fun FarmScreen(m: GameModel) = BoxWithConstraints(Modifier.fillMaxSize()) {
     // the seconds for the panels: the hint, «the rice is ripe»
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val task = remember(m.save) { m.task() }
-    FarmCanvas(m, fit, size, camera, news = remember(m.save) { Lessons.next(m.save) != null })
+    FarmCanvas(m, fit, size, camera, news = remember(m.save.lessons, m.save.signs, m.save.words, m.save.kanji, m.save.plan) { Lessons.ready(m.save).isNotEmpty() })
 
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); m.tick(); delay(500) } }
     val clock = maxOf(now, m.save.plots.maxOf { it.sownAt ?: 0 })
@@ -517,7 +517,8 @@ private fun BedPanel(m: GameModel, i: Int, clock: Long) = Panel({ m.sheet = null
         SeedIcon(x, 40.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { Label(Texts.ripeIn(Farm.msLeft(m.save, plot, clock)), 17.sp, bold = true); Bar(Farm.growth(m.save, plot, clock), Modifier.fillMaxWidth().height(12.dp)); Label(Texts.gives(x), 14.sp, color = InkSoft) }
     }
-    Candy({ m.sheet = null }, Modifier.fillMaxWidth(), Leaf, LeafDark) { Label(Texts.close, 16.sp, bold = true, color = Color.White) }
+    if (Farm.look(m.save, i, clock) == Look.GROWING) Hurry(m, Texts.hurry, Balance.hurryKoto(Farm.msLeft(m.save, plot, clock)), Modifier.fillMaxWidth()) { m.hurry(i) }
+    Quiet(Texts.close) { m.sheet = null }
     Label(Texts.digNote, 13.sp, color = InkSoft, align = TextAlign.Center)
     Quiet(Texts.dig) { m.clear(i) }
 }
@@ -533,7 +534,7 @@ private fun OrdersPanel(m: GameModel, clock: Long, friends: Boolean) = Panel({ m
     if (friends) for (n in Neighbour.entries) NeighbourCard(m, n, clock)
     else {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Face(Person.NATSU, happy = true, size = 52.dp); Label(Texts.natsu, 14.sp, color = InkSoft, modifier = Modifier.weight(1f)); ChatButton(m, Neighbour.NATSU) }
-        m.save.orders.forEachIndexed { n, o -> if (o.from > clock) Later(o.from - clock) else OrderCard(m, n, o, Orders.ready(m.save, o, clock)) }
+        m.save.orders.forEachIndexed { n, o -> if (o.from > clock) Later(m, o.from - clock) { m.call(n) } else OrderCard(m, n, o, Orders.ready(m.save, o, clock)) }
     }
     Quiet(Texts.close) { m.sheet = null }
 }
@@ -546,7 +547,13 @@ private fun RowScope.Tab(text: String, ready: Int, on: Boolean, onClick: () -> U
     if (ready > 0) Box(Modifier.size(22.dp).clip(CircleShape).background(Pink), Alignment.Center) { Label("$ready", 13.sp, bold = true, color = Color.White) }
 }
 @Composable
-private fun Later(ms: Long) = Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF3EDF1)).padding(16.dp), Alignment.Center) { Label(Texts.orderIn(ms), 15.sp, color = InkSoft) }
+private fun Later(m: GameModel, ms: Long, call: () -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF3EDF1)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Label(Texts.orderIn(ms), 15.sp, color = InkSoft); Hurry(m, Texts.callNow, Balance.callKoto(ms), onClick = call)
+}
+
+/** Petals instead of waiting. */
+@Composable
+private fun Hurry(m: GameModel, text: String, koto: Int, modifier: Modifier = Modifier, onClick: () -> Unit) = Candy(onClick, modifier, enabled = m.save.koto >= koto) { Label(text, 15.sp, bold = true, color = Color.White); Price(koto, Art.kotoIcon) }
 
 /** To have a word; a dot — there is something they haven't told yet. */
 @Composable
@@ -581,6 +588,7 @@ private fun NeighbourCard(m: GameModel, n: Neighbour, clock: Long) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { Label("+${a.coins}", 17.sp, bold = true, color = GoldDark); Icon(Art.coinIcon, 21.dp); Spacer(Modifier.width(8.dp)); Label("+${a.hearts}", 17.sp, bold = true, color = PinkDark); Icon(Art.heartIcon, 20.dp); Spacer(Modifier.weight(1f)); ChatButton(m, n) }
             if (ready) Candy({ m.deliver(n) }, Modifier.fillMaxWidth(), Leaf, LeafDark) { Label(Texts.deliver, 17.sp, bold = true, color = Color.White) }
         } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Label(if (a == null) Texts.comes(n, s) else Texts.askIn(a.from - clock), 14.sp, color = InkSoft, modifier = Modifier.weight(1f)); ChatButton(m, n) }
+        if (a != null && !here) Hurry(m, Texts.askNow, Balance.callKoto(a.from - clock), Modifier.fillMaxWidth()) { m.call(n) }
     }
 }
 

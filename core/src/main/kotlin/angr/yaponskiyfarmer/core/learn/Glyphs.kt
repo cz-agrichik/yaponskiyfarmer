@@ -6,6 +6,7 @@ import angr.yaponskiyfarmer.core.help.Kanji
 import angr.yaponskiyfarmer.core.help.N5
 import angr.yaponskiyfarmer.core.read.Ja
 import angr.yaponskiyfarmer.core.read.JaWord
+import angr.yaponskiyfarmer.core.school.Lessons
 import kotlin.random.Random
 
 /** A word a kanji is shown and asked in: every sign has its reading over it. */
@@ -15,6 +16,8 @@ class GlyphWord(val ja: JaWord, val ru: String) {
     val signs: Set<Char> = text.filter { it in '一'..'龯' }.toSet()
     /** One sign and nothing else: 山. It has other readings, too, so it is asked together with the meaning. */
     val bare: Boolean get() = text.length == 1
+    /** Every sign in it is read in Japanese: 山, 食べる, — not 火山. The other reading has to be explained first (Glyphs.both). */
+    val japanese: Boolean by lazy { ja.parts.all { (t, ruby) -> ruby == null || (t.length == 1 && N5.kanji.firstOrNull { it.sign == t[0] }?.kun?.any { it.substringBefore('.') == ruby } == true) } }
     override fun toString() = "$text $kana"
 }
 
@@ -27,10 +30,10 @@ class Glyph(val info: Kanji, val step: Int, val hint: String, val examples: List
     val short: String get() = ru.substringBefore(',').substringBefore(';')
     override fun toString() = "$text $ru"
 }
-/** Kanji learnt side by side. [gate] — the lesson that has to come before them. */
-class GlyphStep(val title: String, val gate: String, val list: List<Glyph>)
+/** Kanji about one thing. What goes first among them isn't written down (Ways); a lesson may open them all at once. */
+class GlyphStep(val title: String, val list: List<Glyph>)
 
-/** The kanji of N5 as a course: resources/kanji/learn.txt. */
+/** The kanji of N5: resources/kanji/learn.txt. */
 object Glyphs {
     val steps: List<GlyphStep> by lazy { parse(Data.text("kanji/learn.txt")) }
     val all: List<Glyph> by lazy { steps.flatMap { it.list } }
@@ -47,7 +50,7 @@ object Glyphs {
             if (lines.isEmpty()) continue
             val title = lines[0].drop(3).trim()
             val step = out.size
-            out += GlyphStep(title, Gates.ofStep(title).id, lines.drop(1).map { l ->
+            out += GlyphStep(title, lines.drop(1).map { l ->
                 val f = l.split(';')
                 require(f.size == 3 && f[0].length == 1) { "Не разобрать строку: $l" }
                 Glyph(info[f[0][0]] ?: error("${f[0]}: нет в kanji.csv"), step, f[1], f[2].split(" | ").map { w -> val (ja, ru) = w.split(" = "); GlyphWord(Ja.word(ja), ru) })
@@ -56,15 +59,21 @@ object Glyphs {
         return out
     }
 
-    fun open(g: Glyph, s: Save): Boolean = !s.learns(Strand.IDEAS) || steps[g.step].gate in s.lessons
-    /** The next one to learn. null — all are learnt, or a lesson goes first ([waits]). */
-    fun next(s: Save): Glyph? = all.firstOrNull { it.text !in s.kanji }?.takeIf { open(it, s) }
-    fun waits(s: Save): String? = all.firstOrNull { it.text !in s.kanji }?.takeIf { !open(it, s) }?.let { steps[it.step].gate }
+    /** A sign comes after its own word: 山 — when «яма» is learnt. If there is no such word in the decks — when it can be read by letters; and after the other signs of that word. */
+    fun before(g: Glyph): List<Need> = g.examples[0].let { w ->
+        (Words.look("${w.text}:${w.kana}")?.let { listOf(it.item) } ?: Kana.signs(w.kana).map { it.item }) + w.signs.filter { it != g.sign }.mapNotNull { byText["$it"]?.item }
+    }.map { Need.One(it) }
 
-    /** The words with this sign that can be read when [known] are known: its own first. */
-    fun readable(g: Glyph, known: (String) -> Boolean): List<GlyphWord> = bySign.getValue(g.sign).filter { w -> w.signs.all { it == g.sign || known("$it") } }
+    /** The words with this sign that can be read when [known] are known: its own first. [both] — the Chinese readings are no news any more. */
+    fun readable(g: Glyph, both: Boolean = true, known: (String) -> Boolean): List<GlyphWord> = bySign.getValue(g.sign).filter { w -> (both || w.japanese) && w.signs.all { it == g.sign || known("$it") } }
+    /** Has it been explained why one sign is read in two ways? */
+    fun both(s: Save): Boolean = Lessons.explained("два чтени", s)
+    /** Its own words, as far as they can be shown now. */
+    fun examples(g: Glyph, s: Save): List<GlyphWord> = if (both(s)) g.examples else g.examples.filter { it.japanese }.ifEmpty { g.examples.take(1) }
     /** Are all the kanji of this writing learnt? With no kanji in it there is nothing to show: false. */
     fun known(text: String, s: Save): Boolean = text !in usuallyKana && text.any { it in '一'..'龯' } && text.all { it !in '一'..'龯' || "$it" in s.kanji }
+    /** The kanji of a word in a sentence, if the player has written all of them over the model at least: then it stands without the reading, and to understand the sentence is to read them. */
+    fun unaided(w: JaWord, s: Save): List<String> = w.parts.filter { it.second != null }.flatMap { (t, _) -> t.map { "$it" } }.let { l -> if (l.all { (s.kanji[it]?.level ?: 0) >= Ladder.TRACED }) l else emptyList() }
     /** The dictionary has them in kanji, people write them in kana. */
     private val usuallyKana: Set<String> by lazy { Data.lines("words/kana.txt").toSet() }
 
@@ -92,18 +101,18 @@ sealed interface GlyphCard : Card {
 }
 
 /** Makes the cards about kanji. [known] — is the sign known, or does it come in this round? Only such stand in the words. */
-class GlyphDealer(private val rnd: Random, private val known: (String) -> Boolean) {
-    private fun word(g: Glyph) = Glyphs.readable(g, known).ifEmpty { g.examples }.random(rnd)
+class GlyphDealer(private val rnd: Random, private val both: Boolean = true, private val known: (String) -> Boolean) {
+    private fun word(g: Glyph) = Glyphs.readable(g, both, known).ifEmpty { g.examples.take(1) }.random(rnd)
 
     /** A question without the pen: the meaning, the reading, the spelling. */
-    fun quiz(g: Glyph): GlyphCard = when (if (Glyphs.readable(g, known).isEmpty()) 0 else rnd.nextInt(8)) {   // 天 has no word to be read in until 気 is met
+    fun quiz(g: Glyph): GlyphCard = when (if (Glyphs.readable(g, both, known).isEmpty()) 0 else rnd.nextInt(8)) {   // 天 has no word to be read in until 気 is met
         0, 1 -> meaning(g, true)
         2 -> meaning(g, false)
         3, 4, 5 -> read(g)
         else -> spell(g)
     }
     /** The sign's own sound has to be heard in the word: not 今日, read as a whole. */
-    fun write(g: Glyph): GlyphCard = GlyphCard.Write(g, Glyphs.readable(g, known).filter { w -> w.ja.parts.any { it.first == g.text } }.ifEmpty { g.examples }.random(rnd))
+    fun write(g: Glyph): GlyphCard = GlyphCard.Write(g, Glyphs.readable(g, both, known).filter { w -> w.ja.parts.any { it.first == g.text } }.ifEmpty { g.examples }.random(rnd))
 
     /** Lookalikes first — of those the player has seen; then the neighbours. */
     private fun others(g: Glyph): List<Glyph> { val alike = Glyphs.alike(g); return Glyphs.all.filter { it !== g }.shuffled(rnd).sortedBy { (if (known(it.text)) 0 else if (it.step <= g.step) 2 else 4) + (if (it in alike) 0 else if (it.step == g.step) 1 else 2) } }

@@ -23,26 +23,12 @@ import angr.yaponskiyfarmer.core.game.Troubles
 import angr.yaponskiyfarmer.core.game.Tutorial.Step
 import angr.yaponskiyfarmer.core.help.Help
 import angr.yaponskiyfarmer.core.help.ru
-import angr.yaponskiyfarmer.core.learn.Alphabet
-import angr.yaponskiyfarmer.core.learn.Gates
-import angr.yaponskiyfarmer.core.learn.Glyph
-import angr.yaponskiyfarmer.core.learn.Glyphs
-import angr.yaponskiyfarmer.core.learn.Kana
-import angr.yaponskiyfarmer.core.learn.KanaKind
-import angr.yaponskiyfarmer.core.learn.Ladder
-import angr.yaponskiyfarmer.core.learn.Level
-import angr.yaponskiyfarmer.core.learn.Kiriji
+import angr.yaponskiyfarmer.core.learn.*
 import angr.yaponskiyfarmer.core.learn.Kiriji.Note
-import angr.yaponskiyfarmer.core.learn.Pace
-import angr.yaponskiyfarmer.core.learn.Strand
-import angr.yaponskiyfarmer.core.learn.Study
-import angr.yaponskiyfarmer.core.learn.Task
-import angr.yaponskiyfarmer.core.learn.Words
 import angr.yaponskiyfarmer.core.read.Stories
 import angr.yaponskiyfarmer.core.school.Lesson
 import angr.yaponskiyfarmer.core.school.Lessons
 import angr.yaponskiyfarmer.core.school.Talk
-import angr.yaponskiyfarmer.core.school.Need
 import angr.yaponskiyfarmer.core.school.Teacher
 import angr.yaponskiyfarmer.core.write.Remark
 import kotlin.math.roundToInt
@@ -90,10 +76,10 @@ object Texts {
         val play = listOfNotNull(
             t.signs.joinToString(" ").ifEmpty { null },
             t.words.let { if (it > 0) "$it ${plural(it, "слово", "слова", "слов")}" else null },
-            t.phrases.let { if (it > 0) "$it ${plural(it, "предложение", "предложения", "предложений")}" else null },
+            t.patterns.let { if (it > 0) "$it ${plural(it, "шаблон", "шаблона", "шаблонов")} предложений" else null },
         )
         return if (play.isNotEmpty()) "Учим: ${play.joinToString(", ")}"
-        else "Новое: " + t.fresh.map { when (it) { Strand.WORDS -> "слова"; Strand.KANJI -> "кандзи"; Strand.GRAMMAR -> "предложения"; else -> "буквы" } }.distinct().joinToString(", ")
+        else "Новое: " + t.fresh.map { when (it) { Strand.WORDS -> "слова"; Strand.KANJI -> "кандзи"; Strand.PATTERNS -> "предложения"; else -> "буквы" } }.distinct().joinToString(", ")
     }
 
     const val plan = "Что учим"
@@ -104,16 +90,15 @@ object Texts {
     const val planWords = "Слова"
     const val planKanji = "Кандзи"
     const val planLessons = "Уроки"
-    fun subject(k: Strand) = when (k) { Strand.IDEAS -> "Уроки о языке и обычаях"; Strand.GRAMMAR -> "Грамматика и предложения"; else -> strand(k) }
+    fun subject(k: Strand) = when (k) { Strand.IDEAS -> "Уроки о языке и обычаях"; Strand.GRAMMAR -> "Уроки грамматики"; else -> strand(k) }
     fun pace(p: Pace) = when (p) { Pace.OFF -> "Не учить"; Pace.NORMAL -> "Обычно"; Pace.MORE -> "Чаще" }
     const val notStudied = "сейчас не учим"
     /** Why there is nothing to study in a subject now. */
     fun waits(k: Strand, s: Save): String {
-        val a = when (k) { Strand.HIRAGANA -> Alphabet.HIRAGANA; Strand.KATAKANA -> Alphabet.KATAKANA; else -> null }
-        val gate = if (k == Strand.KANJI) Glyphs.waits(s) else a?.let { Kana.waits(it, s) ?: Kana.order.getValue(it).firstNotNullOfOrNull { x -> if (x.text in s.signs) null else Gates.shut(x, s)?.id } }
-        val next = if (a == null && k != Strand.KANJI) Lessons.all.firstOrNull { it.strand == k && it.id !in s.lessons } else null
-        if (k == Strand.WORDS && Words.n5.any { it.id !in s.words || s.words[it.id]?.learnt == false }) return Study.waiting(s).firstOrNull()?.let { lessonFirst(Gates.shut(it, s)!!) } ?: "Ждут букв: слова приходят из выученных"
-        return when { gate != null -> lessonFirst(Lessons.byId.getValue(gate)); next != null -> needs(next, s); else -> "Всё пройдено" }
+        val w = Ways.of(s)
+        if (k == Strand.IDEAS || k == Strand.GRAMMAR) return Level.talks(s).later.firstOrNull { it.strand == k }?.let { "«${it.title}». ${needs(it, s)}" } ?: "Всё пройдено"
+        val l = Course.items(k, s).filter { !it.met(s) }
+        return w.lesson(l)?.let { lessonFirst(Lessons.byId.getValue(it.key)) } ?: l.minByOrNull { w.way(it).size }?.let { missing(w.way(it)) } ?: "Всё пройдено"
     }
     fun booksRead(n: Int, all: Int) = "Прочитано $n из $all"
 
@@ -159,25 +144,36 @@ object Texts {
     const val wordsCome = "Эти слова придут в карточках"
     const val readMore = "Подробнее в ${Help.IN}"
     fun lessonFirst(l: Lesson) = "Сначала урок «${l.title}»"
-    /** What is missing before the lesson. */
-    fun needs(l: Lesson, s: Save) = "Сначала: " + l.needs.filter { !it.met(s) }.joinToString(", ") { n ->
-        when (n) {
-            is Need.Lesson -> "урок «${Lessons.byId.getValue(n.id).title}»"
-            is Need.Signs -> (n.n - n.have(s)).let { "ещё $it ${plural(it, "буква", "буквы", "букв")}" }
-            is Need.Words -> (n.n - s.words.size).let { "ещё $it ${plural(it, "слово", "слова", "слов")}" }
-            is Need.Kanji -> "ещё ${n.n - s.kanji.size} кандзи"
-        }
+    /** What is missing before the lesson, or before a pattern. */
+    fun needs(l: Lesson, s: Save) = missing(Ways.of(s).way(l.item))
+    fun needs(p: Pattern, s: Save) = missing(Ways.of(s).way(p.item))
+    /** All that is still on the way, in short: «Осталось: буквы が く · слова «студент», «учитель» · урок «Две чёрточки»». */
+    fun missing(w: Ways.View.Way): String {
+        fun of(k: Sort) = w.items.filter { it.sort == k }.map { it.key }
+        fun some(l: List<String>, n: Int, one: String, few: String, many: String) = l.take(n).joinToString(", ") { "«$it»" } + (l.size - n).let { if (it > 0) " и ещё $it ${plural(it, one, few, many)}" else "" }
+        val parts = listOfNotNull(
+            of(Sort.LESSON).let { l -> if (l.isEmpty()) null else (if (l.size == 1) "урок " else "уроки ") + some(l.map { Lessons.byId.getValue(it).title }, 2, "урок", "урока", "уроков") },
+            (of(Sort.SIGN)).let { l -> if (l.isEmpty()) null else if (l.size > 8) "${l.size} ${plural(l.size, "буква", "буквы", "букв")}" else (if (l.size == 1) "буква " else "буквы ") + l.joinToString(" ") },
+            of(Sort.WORD).let { l -> if (l.isEmpty()) null else (if (l.size == 1) "слово " else "слова ") + some(l.map { brief(Words.byId.getValue(it)) }, 3, "слово", "слова", "слов") },
+            of(Sort.KANJI).let { l -> if (l.isEmpty()) null else "кандзи " + l.take(8).joinToString(" ") },
+            w.more.let { if (it > 0) "ещё $it ${plural(it, "буква", "буквы", "букв")}, любых" else null },
+        )
+        return "Осталось: " + parts.joinToString(" · ")
     }
+    /** The word's meaning without the explanations. */
+    private fun brief(w: Word) = w.ru.substringBefore(" (").substringBefore(';').substringBefore(',')
     fun percent(x: Float) = if (x > 0 && x < .01f) "<1%" else "${(x * 100).toInt()}%"
     const val wayToN5 = "пути к N5, начальному уровню"
-    fun strand(k: Strand) = when (k) { Strand.HIRAGANA -> "Хирагана"; Strand.KATAKANA -> "Катакана"; Strand.WORDS -> "Слова"; Strand.GRAMMAR -> "Грамматика"; Strand.KANJI -> "Кандзи"; Strand.IDEAS -> "Понятия" }
-    fun strandSign(k: Strand) = when (k) { Strand.HIRAGANA -> "あ"; Strand.KATAKANA -> "ア"; Strand.WORDS -> "語"; Strand.GRAMMAR -> "文"; Strand.KANJI -> "漢"; Strand.IDEAS -> "心" }
-    fun glyphs(l: List<Glyph>) = "Кандзи: от ${l.first().text} до ${l.last().text}"
-    const val road = "Дорога"
-    const val roadAbout = "Уроки, буквы и кандзи по порядку. Слова идут рядом всю дорогу, а некоторые ждут своего урока."
-    const val youAreHere = "Вы здесь"
-    /** The signs between two lessons. */
-    fun signs(x: Level.Stop.Signs) = when { x.signs.size == 1 -> "Буква ${x.signs[0].text}"; x.alphabet == Alphabet.KATAKANA -> "Катакана: все знаки"; x.signs[0].kind == KanaKind.SMALL -> "Хирагана: с маленькими や ゆ よ"; else -> "Хирагана: от ${x.signs.first().text} до ${x.signs.last().text}" }
+    fun strand(k: Strand) = when (k) { Strand.HIRAGANA -> "Хирагана"; Strand.KATAKANA -> "Катакана"; Strand.WORDS -> "Слова"; Strand.GRAMMAR -> "Грамматика"; Strand.KANJI -> "Кандзи"; Strand.PATTERNS -> "Предложения"; Strand.IDEAS -> "Понятия" }
+    fun strandSign(k: Strand) = when (k) { Strand.HIRAGANA -> "あ"; Strand.KATAKANA -> "ア"; Strand.WORDS -> "語"; Strand.GRAMMAR -> "法"; Strand.PATTERNS -> "文"; Strand.KANJI -> "漢"; Strand.IDEAS -> "心" }
+    const val goals = "К чему идём"
+    const val goalsAbout = "Порядка нет: буквы и слова, которых не хватает до ближайших целей, приходят раньше остальных."
+    fun goal(x: Item) = if (x.sort == Sort.LESSON) "Урок «${Lessons.byId.getValue(x.key).title}»" else "Предложения «${Patterns.byId.getValue(x.key).title}»"
+    const val talksNow = "Уроки: можно сейчас"
+    const val talksLater = "Уроки: откроются позже"
+    const val talksDone = "Уроки: пройдены"
+    const val patternsAbout = "На место цветных клеток встают слова, которые вы выучили, и предложение каждый раз новое."
+    const val patternsFree = "Без урока"
     fun taken(n: Int, all: Int) = "Пройдено $n из $all"
     const val grammarAbout = "Вся грамматика N5. Нажмите на правило, чтобы прочитать о нём. Уроки есть пока не ко всем."
     const val lessonLater = "урок впереди"
@@ -222,6 +218,9 @@ object Texts {
     const val barn = "В амбаре"
     const val deliver = "Отдать"
     const val another = "Другой"
+    const val hurry = "Дорастить сейчас"
+    const val callNow = "Позвать сейчас"
+    const val askNow = "Спросить сейчас"
     fun orderIn(ms: Long) = "Новый заказ через ${clock(ms)}"
     fun askIn(ms: Long) = "Пока ничего не нужно. Следующая просьба через ${clock(ms)}"
     const val forMoney = "Из города"
@@ -325,15 +324,17 @@ object Texts {
     val right = listOf("Верно!", "Отлично!", "Так держать!", "Молодцы!")
     fun wrong(kiriji: String, ru: String) = "$kiriji — $ru"
     const val comesBack = "Ничего страшного, ещё вернётся."
+    /** The sentence went wrong by these words: they come in the cards again. */
+    fun missed(l: List<Word>) = (if (l.size == 1) "Подвело слово " else "Подвели слова ") + l.joinToString(" и ") { "«${it.kiriji}»" } + ". Ещё вернётся."
     const val roundOver = "Раунд пройден!"
     const val newWords = "Новые слова"
-    const val newPhrases = "Новые предложения"
-    const val newPhrase = "Новое предложение"
+    const val newPhrases = "Новые шаблоны"
+    const val newPhrase = "Новый шаблон"
+    const val forExample = "Например"
     /** Learnt for good in this round. */
     fun learnt(n: Int) = "Выучено: $n"
     const val phraseMeans = "О чём это?"
     const val phraseBuild = "Соберите предложение"
-    fun fromLesson(l: Lesson) = "урок «${l.title}»"
     const val toFarm = "На ферму"
 
     fun note(n: Note) = when (n) {
@@ -412,8 +413,8 @@ object Texts {
     const val newGlyph = "Новый кандзи"
     const val whichGlyph = "Какой это знак?"
     const val howWritten = "Как это пишут?"
-    const val kun = "кун"
-    const val on = "он"
+    const val kun = "японское чтение"
+    const val on = "китайское"
     fun trace(ask: String) = "Обведите: «$ask»"
     fun strokeOf(i: Int, n: Int, shown: Boolean) = "Черта $i из $n" + if (shown) ": ведите от розовой точки" else ""
     const val traced = "Получилось!"

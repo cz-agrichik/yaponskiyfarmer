@@ -3,7 +3,7 @@ package angr.yaponskiyfarmer.core.game
 import angr.yaponskiyfarmer.core.learn.Alphabet
 import angr.yaponskiyfarmer.core.learn.Glyphs
 import angr.yaponskiyfarmer.core.learn.Kana
-import angr.yaponskiyfarmer.core.learn.Phrases
+import angr.yaponskiyfarmer.core.learn.Patterns
 import angr.yaponskiyfarmer.core.learn.WordState
 import angr.yaponskiyfarmer.core.learn.Words
 import angr.yaponskiyfarmer.core.school.Lessons
@@ -30,7 +30,7 @@ object Showcase {
             bag = mapOf(Seed(Crop.WATERMELON).key to 6, Seed(Crop.STRAWBERRY, fine = true).key to 3),
             treats = mapOf(Treat.TATAMI to "ryukyu", Treat.UNIFORM to "sailor", Treat.WORKWEAR to "overall", Treat.KIMONO to "komon"),
             lessons = Lessons.all.map { it.id }.take(16).toSet(), read = emptySet(),
-            signs = known(Kana.of(Alphabet.HIRAGANA).map { it.text }), words = known(Words.all.take(120).map { it.id }), kanji = known(Glyphs.all.take(14).map { "${it.sign}" }), phrases = known(Phrases.all.take(20).map { it.id }),
+            signs = known(Kana.of(Alphabet.HIRAGANA).map { it.text }), words = known(Words.all.take(120).map { it.id }), kanji = known(Glyphs.all.take(14).map { "${it.sign}" }), patterns = known(Patterns.all.take(20).map { it.id }),
         ))
     }
 }

@@ -23,7 +23,7 @@ class KanjiTest {
             assertTrue("${g.text}: no word to ask at once", Glyphs.readable(g) { it[0] in met }.isNotEmpty() || Glyphs.steps[g.step].list.any { x -> g.examples.any { x.sign in it.signs } })
             assertTrue("${g.text}: nothing looks like it", Glyphs.alike(g).size >= 2)
         }
-        for (s in Glyphs.steps) assertTrue("${s.title}: no lesson ${s.gate}", s.gate in taken)
+        for (g in Glyphs.all) assertTrue("${g.text}: no lesson", Gates.of(g).isNotEmpty())
         // the words that are in the decks sound as they do there
         for (w in Glyphs.words) { val same = Words.all.filter { it.kanji == w.text && it.kana == w.kana }; if (same.isNotEmpty()) assertTrue("${w.text}: ${w.ja.kiriji}, in the deck ${same.map { it.kiriji }}", same.any { it.kiriji == w.ja.kiriji }) }
         println("Кандзи: ${Glyphs.all.size}, слов-примеров ${Glyphs.words.map { it.text }.toSet().size}, черт в среднем ${Glyphs.all.map { Shapes.of(it.sign)!!.strokes.size }.average()}")
@@ -32,20 +32,22 @@ class KanjiTest {
     /** The game's own font has every kanji: otherwise the phone takes its own one and, with Russian as its language, may show the Chinese form of 今, 食, 語. */
     @Test fun font() {
         val dir = listOf("../app", "app").map { java.io.File(it, "src/main/res/font") }.firstOrNull { it.isDirectory } ?: return
-        val texts = listOf("words/kanji.csv", "words/n5.csv", "words/a1.csv", "words/stories.csv", "kanji/learn.txt", "kanji/alike.txt", "words/kana.txt", "plan/kana.txt", "plan/lessons.txt", "grammar/particles.txt", "lessons/writing.txt", "lessons/kanji.txt", "lessons/grammar.txt", "lessons/culture.txt", "lessons/hello.txt", "grammar/n5.txt", "stories/all.txt", "phrases/all.txt").joinToString("") { javaClass.getResourceAsStream("/$it")!!.readBytes().toString(Charsets.UTF_8) }.replace(Regex("(?<=[\\p{L}»›*:])\\{[^}\\n]*\\}"), "")   // what is only heard isn't drawn
+        val texts = listOf("words/kanji.csv", "words/n5.csv", "words/a1.csv", "words/stories.csv", "kanji/learn.txt", "kanji/alike.txt", "words/kana.txt", "ru/lessons.txt", "grammar/particles.txt", "ru/lessons/writing.txt", "ru/lessons/kanji.txt", "ru/lessons/grammar.txt", "ru/lessons/culture.txt", "ru/lessons/hello.txt", "grammar/n5.txt", "stories/all.txt", "patterns/all.txt", "village/treats.txt", "village/chats.txt").joinToString("") { javaClass.getResourceAsStream("/$it")!!.readBytes().toString(Charsets.UTF_8) }.replace(Regex("(?<=[\\p{L}»›*:])\\{[^}\\n]*\\}"), "")   // what is only heard isn't drawn
         val signs = texts.filter { it in '一'..'龯' || it == '々' }.toSet()
         for (f in dir.listFiles()!!) { val font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, f); assertEquals("${f.name}: signs missing — cut the font anew, see README", emptyList<Char>(), signs.filter { !font.canDisplay(it) }) }
     }
 
     @Test fun firstRound() {
-        assertNull("the talk goes first", Glyphs.next(Save())); assertEquals("kanji", Glyphs.waits(Save()))
-        val r = Round(new, listOf(Strand.KANJI), Random(1))
-        assertEquals("山", (r.card as GlyphCard.Meet).key); r.next(0); assertTrue(r.card is GlyphCard.Trace); r.next(0); assertEquals(2, r.into(new).kanji.getValue("山").level)
+        val all = Glyphs.all.map { it.item }
+        assertNull("the talk goes first", Ways.of(Save()).next(all)); assertEquals("its own word goes first, too", emptyList<Item>(), Ways.of(new).ready(all))
+        val s = new.copy(words = mapOf("yama" to WordState(4)), signs = mapOf("や" to WordState(4), "ま" to WordState(4))); assertEquals(listOf("山"), Ways.of(s).ready(all).map { it.key })
+        val r = Round(s, listOf(Strand.KANJI), Random(1))
+        assertEquals("山", (r.card as GlyphCard.Meet).key); r.next(0); assertTrue(r.card is GlyphCard.Trace); r.next(0); assertEquals(2, r.into(s).kanji.getValue("山").level)
     }
 
     /** What is asked in the words is known; wrong readings are really wrong and look like right ones. */
     @Test fun questions() {
-        val rnd = Random(3); var s = new; var n = 0
+        val rnd = Random(3); var s = new.only(Strand.KANJI).copy(lessons = taken); var n = 0
         val shown = LinkedHashMap<String, List<String>>()
         var day = 0
         while (s.kanji.size < 103 || s.kanji.values.any { !it.learnt }) {
@@ -65,6 +67,13 @@ class KanjiTest {
         }
         println("Все кандзи — за $day раундов; вопросов о чтении $n")
         println(shown.entries.joinToString("; ") { "${it.key}: ${it.value.joinToString(" ")}" })
+    }
+
+    /** Before it is explained why one sign is read in two ways, only the Japanese reading is shown. */
+    @Test fun oneReadingAtFirst() {
+        val s = new.copy(lessons = taken - "readings", words = Words.all.associate { it.id to WordState(4) }, signs = Kana.all.associate { it.text to WordState(4) }, kanji = Glyphs.steps[0].list.associate { it.text to WordState(3) })
+        val fire = Glyphs.byText.getValue("火"); assertEquals(listOf("火"), Glyphs.examples(fire, s).map { it.text }); assertEquals(listOf("火", "火山"), Glyphs.examples(fire, s.copy(lessons = taken)).map { it.text })
+        for (seed in 0..30) play(Round(s, listOf(Strand.KANJI), Random(seed)), 0, { c -> when (c) { is GlyphCard.Read -> c.word; is GlyphCard.Spell -> c.word; is GlyphCard.Write -> c.word; else -> null }?.let { assertTrue("$it", it.japanese) } })
     }
 
     @Test fun oldSaves() {

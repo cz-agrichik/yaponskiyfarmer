@@ -48,15 +48,16 @@ fun KanjiScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(VioletS
     val s = m.save
     Header(Texts.strand(Strand.KANJI), { m.back() }, Texts.known(s.kanji.size, Glyphs.all.size)) { RoundButton("?") { m.openHelp("kanji") } }
     val task = remember(s) { m.task(Strand.KANJI) }
-    val lesson = if (task == null) Glyphs.waits(s)?.let { Lessons.byId.getValue(it) } else null
+    val lesson = if (task == null) remember(s) { Ways.of(s).lesson(Course.items(Strand.KANJI, s)) }?.let { Lessons.byId.getValue(it.key) } else null
     if (lesson != null) Candy({ if (lesson.open(s)) m.openLesson(lesson.id) else m.openSchool() }, Modifier.padding(top = 10.dp).widthIn(max = 480.dp).fillMaxWidth(), Gold, GoldDark) { Label(Texts.lessonFirst(lesson), 17.sp, bold = true, color = Color.White, align = TextAlign.Center) }
     else if (task != null) Candy({ m.study(task) }, Modifier.padding(top = 10.dp).widthIn(max = 480.dp).fillMaxWidth(), Violet, VioletDark) { Label(Texts.task(task), 18.sp, bold = true, color = Color.White, align = TextAlign.Center) }
+    else Label(Texts.waits(Strand.KANJI, s), 15.sp, color = InkSoft, align = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
     Column(Modifier.weight(1f).widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (step in Glyphs.steps) {
-            val open = Glyphs.open(step.list[0], s)
+            val gate = Gates.shut(step.list[0], s)
             Row(Modifier.padding(top = 8.dp, start = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label(step.title, 16.sp, bold = true, color = VioletDark)
-                Label(if (open) "${step.list.count { it.text in s.kanji }} из ${step.list.size}" else Texts.lessonFirst(Lessons.byId.getValue(step.gate)), 13.sp, color = InkSoft)
+                Label(if (gate == null) "${step.list.count { it.text in s.kanji }} из ${step.list.size}" else Texts.lessonFirst(gate), 13.sp, color = InkSoft)
             }
             for (row in step.list.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (g in row) GlyphCell(m, g, Modifier.weight(1f))
@@ -69,7 +70,7 @@ fun KanjiScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(VioletS
 @Composable
 private fun GlyphCell(m: GameModel, g: Glyph, modifier: Modifier) {
     val level = m.save.kanji[g.text]?.level ?: 0
-    val open = level > 0 || Glyphs.open(g, m.save)   // its lesson goes first
+    val open = level > 0 || Gates.shut(g, m.save) == null   // its lesson goes first
     Column(modifier.alpha(if (open) 1f else .45f).clip(RoundedCornerShape(14.dp)).background(if (level == 0) Paper else Violet.copy(alpha = .1f + .08f * level).over(Paper)).clickable(enabled = open, role = Role.Button) { m.openGlyph(g.text) }.padding(3.dp, 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Label(g.text, 30.sp, color = if (level == 0) InkSoft else Ink)
         Label(g.short, 12.sp, bold = level > 0, color = if (level == 0) InkSoft else VioletDark, align = TextAlign.Center)
@@ -97,7 +98,7 @@ private fun WordRows(m: GameModel, g: Glyph, words: List<GlyphWord>) {
 @Composable
 fun GlyphScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().background(VioletSoft).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     val g = Glyphs.byText.getValue(text)
-    val list = Glyphs.all.filter { it.text == text || it.text in m.save.kanji || Glyphs.open(it, m.save) }
+    val list = Glyphs.all.filter { it.text == text || it.text in m.save.kanji || Gates.shut(it, m.save) == null }
     val i = list.indexOf(g)
     Header("$text — ${g.short}", { m.back() }, m.save.kanji[text]?.let { Texts.signLevel(it.level) } ?: Texts.notMet) {
         list.getOrNull(i - 1)?.let { b -> RoundButton("‹") { m.turnGlyph(b.text) } }
@@ -112,9 +113,11 @@ fun GlyphScreen(m: GameModel, text: String) = Column(Modifier.fillMaxSize().back
         else { var round by remember(way) { mutableIntStateOf(0) }; key(way, round) { Writer(g.sign, guide = way == 1) { end -> if (end != null) Candy({ round++ }, Modifier.fillMaxWidth(), Sky, SkyDark) { Label(Texts.onceMore, 17.sp, bold = true, color = Color.White) } } } }
         Label(g.ru, 24.sp, bold = true, align = TextAlign.Center)
         Hint(g.hint)
-        ReadingsLine(g)
+        // two readings of one sign have to be explained first
+        val both = Glyphs.both(m.save)
+        if (both) ReadingsLine(g)
         // its own words, then those it is met in later — once all their signs are known
-        WordRows(m, g, (g.examples + Glyphs.readable(g) { it in m.save.kanji }).distinct())
+        WordRows(m, g, (Glyphs.examples(g, m.save) + Glyphs.readable(g, both) { it in m.save.kanji }).distinct())
     }
 }
 
@@ -141,7 +144,7 @@ private fun MeetGlyph(m: GameModel, c: GlyphCard.Meet) {
     StrokeMovie(Shapes.of(g.sign)!!, Modifier.widthIn(max = (LocalRoom.current.height - 430.dp).coerceIn(140.dp, 230.dp)).fillMaxWidth())
     Label(g.ru, 28.sp, bold = true, align = TextAlign.Center)
     Hint(g.hint)
-    WordRows(m, g, g.examples)
+    WordRows(m, g, Glyphs.examples(g, m.save))
     Next(m, c, false, Texts.traceIt)
 }
 

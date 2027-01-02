@@ -58,26 +58,18 @@ object Kana {
     fun of(a: Alphabet) = all.filter { it.alphabet == a }
     fun plain(a: Alphabet) = all.filter { it.alphabet == a && it.kind == KanaKind.PLAIN }
 
-    /** The order of learning: plan/kana.txt. The pairs go last. */
-    val order: Map<Alphabet, List<Sign>> by lazy {
-        val f = Data.sections("plan/kana.txt")
-        mapOf(Alphabet.HIRAGANA to "хирагана", Alphabet.KATAKANA to "катакана").mapValues { (a, name) ->
-            f.getValue(name).joinToString("").map { byText.getValue("$it") } +
-                f.getValue("сочетания").joinToString("").flatMap { c -> "ゃゅょ".map { v -> byText.getValue("$c$v".let { if (a == Alphabet.HIRAGANA) it else kata(it) }) } }
+    /** What a sign is built on: the same sound in hiragana, the sign without its marks, both halves of a pair. There is no other order among them (Ways). */
+    fun before(x: Sign): List<Sign> = buildList {
+        if (x.alphabet == Alphabet.KATAKANA) add(byText.getValue(hira(x.text)))
+        when (x.kind) {
+            KanaKind.PLAIN -> {}
+            KanaKind.VOICED -> add(byText.getValue(bare(hira(x.text)[0]).let { if (x.alphabet == Alphabet.KATAKANA) kata("$it") else "$it" }))
+            KanaKind.SMALL -> { add(byText.getValue(x.text.take(1))); add(byText.getValue("${x.text[1] + 1}")) }
         }
     }
 
-    /** を is a piece of grammar, not a letter of words: it waits for its lesson aside and doesn't hold up the others. */
-    private fun aside(x: Sign, s: Save) = Gates.shut(x, s)?.strand == Strand.GRAMMAR
-    /** The next [n] signs to learn. Empty — the alphabet is over, or a lesson goes first ([waits]). */
-    fun next(a: Alphabet, s: Save, n: Int): List<Sign> = order.getValue(a).filter { it.text !in s.signs && !aside(it, s) }.take(n).takeWhile { Gates.shut(it, s) == null }
-    /** The lesson the next sign waits for: its id. */
-    fun waits(a: Alphabet, s: Save): String? = order.getValue(a).firstOrNull { it.text !in s.signs && !aside(it, s) }?.let { Gates.shut(it, s) }?.id
-    fun any(a: Alphabet, s: Save) = of(a).any { it.text in s.signs }
-    /** Katakana begins when all the hiragana has come, the pairs, too — or when it isn't studied. */
-    fun grounded(s: Save) = !s.learns(Strand.HIRAGANA) || of(Alphabet.HIRAGANA).all { it.text in s.signs || aside(it, s) }
-    /** The alphabet to go on with: hiragana, then katakana; one that waits for a lesson gives way to the other. */
-    fun current(s: Save) = Alphabet.entries.firstOrNull { next(it, s, 1).isNotEmpty() } ?: Alphabet.entries.firstOrNull { a -> of(a).any { it.text !in s.signs } } ?: Alphabet.HIRAGANA
+    /** The alphabet to open: the one in play now. */
+    fun current(s: Save): Alphabet = if (Alphabet.entries.all { it == Alphabet.HIRAGANA || of(it).none { x -> x.text in s.signs } } || of(Alphabet.HIRAGANA).any { s.signs[it.text]?.learnt == false }) Alphabet.HIRAGANA else Alphabet.KATAKANA
 
     /** Can the player read this kana already? っ counts with its big つ, ー needs no learning, きゃ is a sign of its own. */
     fun readable(kana: String, s: Save): Boolean = kana.isNotEmpty() && kana.indices.all { i ->
@@ -89,31 +81,27 @@ object Kana {
         }
     }
 
-    /**
-     * Is every sign of it learnt for good? Only such words come to be learnt. An alphabet that isn't studied is asked of nobody.
-     * っ counts with its big つ, ィ — with イ, ー needs no learning, きゃ is a sign of its own.
-     */
-    fun written(kana: String, s: Save): Boolean {
-        fun ok(t: String) = s.signs[t]?.learnt == true || !s.learns(if (t[0] >= 'ァ') Strand.KATAKANA else Strand.HIRAGANA)
-        return kana.indices.all { i ->
-            val c = kana[i]
-            when {
-                c == 'ー' -> true
-                c == 'っ' -> ok("つ"); c == 'ッ' -> ok("ツ")
-                c in "ァィゥェォ" -> ok("${c + 1}")
-                c in PAIRED -> i > 0 && ok("${kana[i - 1]}$c")
-                kana.getOrNull(i + 1).let { it != null && it in PAIRED } -> true   // the pair answers for it
-                else -> ok("$c")
-            }
-        }
-    }
+    /** The signs a writing is made of. っ counts with its big つ, ィ — with イ, ー needs no learning, きゃ is a sign of its own. */
+    fun signs(kana: String): List<Sign> = kana.indices.mapNotNull { i ->
+        val c = kana[i]
+        when {
+            c == 'ー' || c == '*' -> null
+            c == 'っ' -> "つ"; c == 'ッ' -> "ツ"
+            c in "ァィゥェォ" -> "${c + 1}"
+            c in PAIRED -> "${kana[i - 1]}$c"
+            kana.getOrNull(i + 1).let { it != null && it in PAIRED } -> null   // the pair answers for it
+            else -> "$c"
+        }?.let { byText.getValue(it) }
+    }.distinct()
+    /** Is every sign of it learnt for good? Only such words come to be learnt. An alphabet that isn't studied is asked of nobody. */
+    fun written(kana: String, s: Save): Boolean = signs(kana).all { it.item.settled(s) }
     private const val PAIRED = "ゃゅょャュョ"
 
-    /** A word the sign is met in: one that can be read with what is known — or at least a short one. */
+    /** A word the sign is met in: one that can be read with what is known — or at least a short one. Nothing in it is still to be explained, if it can be helped. */
     fun example(x: Sign, s: Save): Word? {
         val with = s.copy(signs = s.signs + (x.text to WordState()))
         val list = Words.n5.filter { x.text in it.kana && it.kana.length > 1 }
-        return list.filter { readable(it.kana, with) }.minByOrNull { it.kana.length } ?: list.minByOrNull { it.kana.length }
+        return list.sortedBy { it.kana.length }.let { l -> l.firstOrNull { readable(it.kana, with) && Gates.shut(it, s) == null } ?: l.firstOrNull { Gates.shut(it, s) == null } ?: l.firstOrNull() }
     }
 
     private val alike: List<String> by lazy { Data.lines("kana/alike.txt") }

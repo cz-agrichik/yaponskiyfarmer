@@ -19,6 +19,7 @@ import angr.yaponskiyfarmer.core.school.Talk
 import angr.yaponskiyfarmer.core.write.Shapes
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.random.Random
 
 /** What is on the screen. Places lie in a stack: «back» returns to where you came from. */
 sealed interface Place {
@@ -27,6 +28,7 @@ sealed interface Place {
     data class Lesson(val id: String) : Place
     data object Grammar : Place
     data object Ideas : Place
+    data object Patterns : Place
     data object Settings : Place
     /** A round of cards. */
     data object Learn : Place
@@ -70,8 +72,8 @@ sealed interface Sheet {
 class GameModel(private val file: File, val voice: Voice) {
     private val disk = Executors.newSingleThreadExecutor()
 
-    var save by mutableStateOf(Orders.fill(load().let { if (it.tutorial == Tutorial.NEW) it else Farm.grow(it, System.currentTimeMillis()) })); private set
-    init { disk.execute { Village.tall.size; Shapes.all.size; Words.all.size; Lessons.all.size } }   // read ahead, so that the first lesson opens at once
+    var save by mutableStateOf(Orders.fill(drawn(load()).let { if (it.tutorial == Tutorial.NEW) it else Farm.grow(it, System.currentTimeMillis()) })); private set
+    init { disk.execute { Village.tall.size; Shapes.all.size; Words.all.size; Ways.needs(Ways.all[0]); Patterns.words.size } }   // read ahead, so that the first lesson opens at once
     private val stack = mutableStateListOf<Place>(Place.Farm)
     val place: Place get() = stack.last()
     var sheet by mutableStateOf<Sheet?>(null)
@@ -108,6 +110,7 @@ class GameModel(private val file: File, val voice: Voice) {
         Strand.GRAMMAR -> go(Place.Grammar)
         Strand.KANJI -> openKanji()
         Strand.IDEAS -> go(Place.Ideas)
+        Strand.PATTERNS -> go(Place.Patterns)
     }
     fun openSign(text: String) = go(Place.SignPage(text))
     /** To the neighbour: «back» still leads to the table, not through all the signs. */
@@ -218,6 +221,10 @@ class GameModel(private val file: File, val voice: Voice) {
         tell(Treats.page(x.of).thanks, 10_000)
     }
     fun rain() = Farm.rain(save, now())?.let { put(it) }
+    /** Not to wait, for petals: a square, an order, a friend. */
+    fun hurry(i: Int) { put(Farm.hurry(save, i, now()) ?: return); sheet = null }
+    fun call(n: Int) = Orders.call(save, n, now())?.let { put(it) }
+    fun call(n: Neighbour) = Neighbours.call(save, n, now())?.let { put(it) }
 
     private fun float(text: String, i: Int) = float(text, i % Field.SIZE + .5f, i / Field.SIZE + .5f)
     private fun float(text: String, u: Float, v: Float) {
@@ -304,7 +311,7 @@ class GameModel(private val file: File, val voice: Voice) {
     fun setAloud(on: Boolean) { if (!on) voice.hush(); put(save.copy(aloud = on)) }
     /** From the beginning: the farm alone, or [all] — with everything learnt. */
     fun restart(all: Boolean) {
-        put(if (all) save.wiped() else save.newGame())
+        put(drawn(if (all) save.wiped() else save.newGame()))
         left = 0; inside = false; camera = null; floaters.clear(); trouble = null; news = null; hand = null; told = null
         home()
     }
@@ -346,10 +353,10 @@ class GameModel(private val file: File, val voice: Voice) {
         go(Place.Learn)
     }
 
-    /** Returns the petals for the answer. [slips] — lives lost while writing. */
-    fun answer(right: Boolean, slips: Int = 0): Int {
+    /** Returns the petals for the answer. [slips] — lives lost while writing, [missed] — the words a sentence went wrong by. */
+    fun answer(right: Boolean, slips: Int = 0, missed: List<Word> = emptyList()): Int {
         val r = round ?: return 0
-        return r.answer(right, now(), slips).also { keep(r, it) }
+        return r.answer(right, now(), slips, missed).also { keep(r, it) }
     }
 
     /** From the card [from] to the next one (a tap and the timer may come together — the second does nothing). */
@@ -387,7 +394,7 @@ class GameModel(private val file: File, val voice: Voice) {
     fun testRipen() = put(save.copy(plots = save.plots.map { if (it.sownAt == null) it else it.copy(sownAt = 0) }))
     fun testLearnt() {
         fun up(m: Map<String, WordState>) = m.mapValues { WordState(Balance.LEARNT, now()) }
-        put(save.copy(words = up(save.words), signs = up(save.signs), kanji = up(save.kanji), phrases = up(save.phrases)))
+        put(save.copy(words = up(save.words), signs = up(save.signs), kanji = up(save.kanji), patterns = up(save.patterns)))
     }
     /** The farm for the screenshots: nothing of it is written, the player's own one comes back with the next start. */
     var showcase by mutableStateOf(false); private set
@@ -395,6 +402,9 @@ class GameModel(private val file: File, val voice: Voice) {
     fun testLessons() = put(save.copy(lessons = if (save.lessons.size == Lessons.all.size) emptySet() else Lessons.byId.keys))
 
     // ---------------------------------------------------------------- the file
+
+    /** The player's own number: by it everybody goes their own way (Ways). */
+    private fun drawn(s: Save) = if (s.seed != 0) s else s.copy(seed = Random.nextInt(1, Int.MAX_VALUE))
 
     private fun put(s: Save, lesson: Boolean = true) {
         // the first rice begins to grow when the game itself begins, not at the pictures before it

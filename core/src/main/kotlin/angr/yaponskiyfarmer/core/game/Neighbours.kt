@@ -49,6 +49,11 @@ object Neighbours {
         return fill(ask(add(Orders.hand(s, a), n, a.hearts), n, now + Balance.ASK_WAIT_MS))
     }
     fun refuse(s: Save, n: Neighbour, now: Long): Save? = if (s.asks[n]?.let { it.from <= now } != true) null else ask(s, n, now + Balance.ASK_WAIT_MS)
+    /** To ask whether they need something, for petals: the next wish comes at once. */
+    fun call(s: Save, n: Neighbour, now: Long): Save? {
+        val a = s.asks[n]?.takeIf { it.from > now } ?: return null; val price = Balance.callKoto(a.from - now)
+        return if (s.koto < price) null else s.copy(koto = s.koto - price, asks = s.asks + (n to a.copy(from = now)))
+    }
     fun add(s: Save, n: Neighbour, hearts: Int) = s.copy(hearts = s.hearts + (n to hearts(s, n) + hearts))
 
     private fun ask(s: Save, n: Neighbour, from: Long) = s.copy(asks = s.asks + (n to make(s, from)), asksMade = s.asksMade + 1)

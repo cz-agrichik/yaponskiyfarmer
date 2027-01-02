@@ -25,7 +25,7 @@ object Balancer {
     private const val CYCLE = CARDS_MIN + FARM_MIN
 
     /** What the petals are spent on, the first thing first. */
-    enum class Use { RAIN, FINE, LAND }
+    enum class Use { RAIN, FINE, LAND, /** not to wait for the next order or wish */ CALL }
     /** [uses] empty — a player who doesn't learn. [wise] — looks where a petal brings more coins now, land or seeds. [friends] — carries what the neighbours ask for. [every] — takes the cards only so many times out of that many. */
     class Way(val name: String, val uses: List<Use>, val wise: Boolean = false, val friends: Boolean = true, val every: Int = 1)
     val NONE = Way("без карточек", emptyList())
@@ -33,11 +33,14 @@ object Balancer {
     val MAIN = Way("с расчётом: дождь, а остаток туда, где лепесток сейчас дороже", listOf(Use.RAIN, Use.FINE, Use.LAND), wise = true)
     val GREEDY = Way("всё в сортовые семена", listOf(Use.FINE, Use.RAIN, Use.LAND))
     val LAZY = Way("с расчётом, но карточки через раз", MAIN.uses, wise = true, every = 2)
+    val HASTY = Way("сперва не ждать заказов, остальное с расчётом", listOf(Use.CALL) + MAIN.uses, wise = true)
     val WAYS = listOf(NONE, Way("только земля", listOf(Use.LAND)), PLAIN, MAIN, GREEDY, LAZY)
 
-    /** What the cards bring, round after round: played once by the real course. */
-    val petals: List<Int> by lazy {
-        var s = Save(met = true, tutorial = Tutorial.OVER); val rnd = Random(5); val out = ArrayList<Int>()
+    /** What the cards bring, round after round: played by the real course, for each game by another player. */
+    private val purses = HashMap<Int, List<Int>>()
+    val petals: List<Int> get() = petals(0)
+    fun petals(game: Int): List<Int> = purses.getOrPut(game % GAMES) {
+        var s = Save(met = true, tutorial = Tutorial.OVER, seed = game % GAMES + 1); val rnd = Random(5 + game % GAMES); val out = ArrayList<Int>()
         while (out.size < 150) when (val t = Course.next(s)) {
             is Task.Talk -> { s = s.copy(lessons = s.lessons + t.lesson.id).finished(lesson = true); out += Balance.KOTO_LESSON }
             is Task.Mix -> {
@@ -51,7 +54,7 @@ object Balancer {
     }
 
     /** How things stand at a minute of the game. */
-    class Point(val min: Int, val s: Save, val earned: Int, val seeds: Int, val petals: Int, val rains: Int, val fine: Int, val treats: Int, val asked: Int)
+    class Point(val min: Int, val s: Save, val earned: Int, val seeds: Int, val petals: Int, val rains: Int, val fine: Int, val treats: Int, val asked: Int, val called: Int)
     /** An order from the town that was delivered: how many crops, what it paid against the plain price, how many minutes it hung on the board. */
     class Sold(val kinds: Int, val pays: Double, val hung: Double)
     class Run(val way: Way, val points: List<Point>, val land: Int?, val missions: List<Int>, val levels: Map<Neighbour, List<Int>>, val sold: List<Sold>) {
@@ -66,15 +69,15 @@ object Balancer {
         val clock = Random(game * 31 + 7)
         var s = Farm.grow(Orders.fill(Save(met = true, tutorial = Tutorial.OVER, koto = Balance.KOTO_HELLO, ordersMade = game * 1000, asksMade = game * 1000, hearts = hearts)), 0)
         val points = ArrayList<Point>(); val missions = ArrayList<Int>(); val levels = Neighbour.entries.associateWith { ArrayList<Int>() }; val sold = ArrayList<Sold>()
-        var land: Int? = null; var earned = 0; var seeds = 0; var petals = 0; var rains = 0; var fine = 0; var treats = 0; var asked = 0
+        var land: Int? = null; var earned = 0; var seeds = 0; var petals = 0; var rains = 0; var fine = 0; var treats = 0; var asked = 0; var called = 0
         var min = 0; var sec = 0; var round = 0; var cards = true; var turn = 0      // turn — when the cards give way to the farm or the other way round
         fun lasts(min: Int) = (min * 60 + clock.nextInt(-ragged, ragged + 1)) / tick * tick
         turn = lasts(CARDS_MIN)
         while (if (until != null) min <= until else min < MOST && (land == null || missions.size < Missions.all.size)) {
             val now = sec * 1000L; val came = sec >= turn && cards      // the round is over, here are its petals
             if (sec >= turn) { cards = !cards; turn = sec + lasts(if (cards) CARDS_MIN else FARM_MIN) }
-            fun order(c: Crop?): List<Use> = if (!way.wise || c == null) way.uses else if (landRate(s) > fineRate(c) && s.plots.any { !it.open }) listOf(Use.RAIN, Use.LAND, Use.FINE) else way.uses
-            fun left(use: Use, c: Crop? = null) = order(c).takeWhile { it != use }.sumOf { when (it) { Use.RAIN -> Balance.RAIN_KOTO * FARM_MIN; Use.LAND -> if (s.plots.any { p -> !p.open }) s.landKoto else 0; Use.FINE -> 0 } }
+            fun order(c: Crop?): List<Use> = if (!way.wise || c == null) way.uses else if (landRate(s) > fineRate(c) && s.plots.any { !it.open }) way.uses.filter { it != Use.FINE && it != Use.LAND }.let { l -> if (Use.CALL in l && l.last() == Use.CALL) l.dropLast(1) + Use.LAND + Use.FINE + Use.CALL else l + Use.LAND + Use.FINE } else way.uses
+            fun left(use: Use, c: Crop? = null) = order(c).takeWhile { it != use }.sumOf { when (it) { Use.RAIN -> Balance.RAIN_KOTO * FARM_MIN; Use.LAND -> if (s.plots.any { p -> !p.open }) s.landKoto else 0; Use.FINE, Use.CALL -> 0 } }
             // what the mission waits for: from the middle of the way to it petals are kept for that, and when only that is missing — even from the rain and from the friends
             fun price() = Treats.due(s).firstOrNull()?.koto ?: 0
             fun half() = Missions.now(s)?.let { Missions.grown(s) * 2 >= it.amount } == true
@@ -108,7 +111,7 @@ object Balancer {
                 }
             }
             if (!cards) {
-                if (came && way.uses.isNotEmpty() && sec / 60 / CYCLE % way.every == 0) this.petals.getOrElse(round++) { 0 }.let { s = s.copy(koto = s.koto + it); petals += it }
+                if (came && way.uses.isNotEmpty() && sec / 60 / CYCLE % way.every == 0) petals(game).getOrElse(round++) { 0 }.let { s = s.copy(koto = s.koto + it); petals += it }
                 gather(); sow()
                 if (Use.RAIN in way.uses && s.koto >= Balance.RAIN_KOTO + left(Use.RAIN) + last()) Farm.rain(s, now)?.let { s = it; rains++; gather(); sow() }
                 while (true) {
@@ -119,8 +122,15 @@ object Balancer {
                     sow()
                 }
             }
+            // there is enough in the barn for an order, but nobody asks: so somebody is asked
+            if (!cards && Use.CALL in way.uses) while (s.stock.entries.sumOf { (c, n) -> n * c.price } > s.orders.map { Orders.plain(it.goods) }.average()) {
+                val free = s.koto - left(Use.CALL) - kept()
+                val x = s.orders.indices.filter { s.orders[it].from > now }.minByOrNull { s.orders[it].from }?.takeIf { Balance.callKoto(s.orders[it].from - now) <= free }?.let { Orders.call(s, it, now) }
+                    ?: (if (way.friends) s.asks.entries.filter { it.value.from > now }.minByOrNull { it.value.from }?.takeIf { Balance.callKoto(it.value.from - now) <= free }?.let { Neighbours.call(s, it.key, now) } else null) ?: break
+                called += s.koto - x.koto; s = x; gather(); sow()
+            }
             if (land == null && s.plots.indices.all { Field.isHouse(it) || s.plots[it].open }) land = min
-            if (sec % 60 == 0) points += Point(min, s, earned, seeds, petals, rains, fine, treats, asked)
+            if (sec % 60 == 0) points += Point(min, s, earned, seeds, petals, rains, fine, treats, asked, called)
             sec += tick; min = sec / 60
         }
         return Run(way, points, land, missions, levels, sold)
@@ -158,6 +168,7 @@ object Balancer {
     fun <T> fineKoto(x: List<Int>, body: () -> T): T { val was = Balance.FINE_KOTO; return trying({ Balance.FINE_KOTO = was.keys.zip(x).toMap() }, { Balance.FINE_KOTO = was }, body) }
     fun <T> treatKoto(x: List<Int>, body: () -> T): T { val was = Balance.TREAT_KOTO; return trying({ Balance.TREAT_KOTO = was.keys.zip(x).toMap() }, { Balance.TREAT_KOTO = was }, body) }
     fun <T> askKoto(x: Pair<Int, Int>, body: () -> T): T { val was = Balance.ASK_KOTO; return trying({ Balance.ASK_KOTO = x }, { Balance.ASK_KOTO = was }, body) }
+    fun <T> callKoto(x: Int, body: () -> T): T { val was = Balance.CALL_KOTO; return trying({ Balance.CALL_KOTO = x }, { Balance.CALL_KOTO = was }, body) }
     fun <T> seedPart(x: Int, body: () -> T): T { val was = Balance.SEED; return trying({ Balance.SEED = x }, { Balance.SEED = was }, body) }
 
     fun <T> waits(order: Int?, ask: Int?, body: () -> T): T { val a = Balance.ORDER_WAIT_MS; val b = Balance.ASK_WAIT_MS; return trying({ order?.let { Balance.ORDER_WAIT_MS = it * 60_000L }; ask?.let { Balance.ASK_WAIT_MS = it * 60_000L } }, { Balance.ORDER_WAIT_MS = a; Balance.ASK_WAIT_MS = b }, body) }
@@ -169,7 +180,7 @@ object Balancer {
         appendLine("# Отчёт балансера\n\nПишет его программа `core/src/test/…/Balancer.kt` (зелёная стрелка у `main` или задача Gradle `core → verification → balance`), руками не править. Правила — в `BALANCE.md`, сами числа — в `Balance.kt`.\n")
         appendLine("## 1. Допущения\n\nИграет бот, по настоящим правилам и с настоящими карточками. Про человека угаданы три числа, остальное следует из правил:\n")
         appendLine("- раунд — $CARDS_MIN минуты, потом $FARM_MIN минуты на ферме, и так по кругу;\n- верных ответов ${RIGHT.first} из ${RIGHT.second};\n- бот сеет то, чего не хватает заказам, а если всего хватает — то, что просит миссия.\n")
-        appendLine("За раунд выходит в среднем ${petals.take(75).average().roundToInt()} лепестков.\n")
+        appendLine("Лепестков за раунд в среднем: ${petals.take(75).average().roundToInt()}.\n")
 
         appendLine("## 2. Растения и семена\n\nМинута участка с рисом = ${Balance.MINUTE.f(0)} монеты, у каждого следующего растения на ${Balance.CROP_UP}% больше. Семена = ${Balance.SEED}% урожая.\n")
         appendLine(table(listOf("Растение", "Минут", "Монет в минуту", "Урожай, монет", "Штук", "Цена штуки", "Семена", "Чистыми"), Crop.entries.map { c ->
@@ -247,7 +258,18 @@ object Balancer {
         appendLine(table(listOf("Заказ, мин", "Вся игра", "Монет за час", "за 2 часа"), listOf(0, 1, 2, 3, 4, 5, 8).map { x -> waits(x, null) { closely { val w = Games(MAIN); listOf(mark(x, Balance.ORDER_WAIT_MS == was0), time(w.end), "${w.earned(60)}", "${w.earned(120)}") } } }))
         appendLine(table(listOf("Просьба, мин") + Balance.LEVELS.indices.map { "Танака: уровень ${it + 1}" }, listOf(0, 5, 10, 15, 20, 30).map { x -> waits(null, x) { val w = List(5) { play(MAIN, 900, it) }; listOf(mark(x, Balance.ASK_WAIT_MS == was1)) + Balance.LEVELS.indices.map { k -> time(w.map { it.levels.getValue(Neighbour.TANAKA).getOrNull(k) ?: 901 }.sorted()[2].takeIf { it <= 900 }) } } }))
 
-        appendLine("## 11. Происшествия\n\nПриз — столько, сколько вся ферма даёт за ${Balance.TROUBLE_MINUTES.f(0)} минуту; случаются раз в ${Balance.TROUBLE_EVERY_MS.first / 60_000}–${Balance.TROUBLE_EVERY_MS.last / 60_000} минуты на ферме.\n")
+        appendLine("## 11. Не ждать\n\nЗа лепестки участок дозреет сразу, а заказ или просьба придут сразу. Платят за каждую минуту, которую иначе пришлось бы ждать.\n")
+        appendLine("Участок: ${Balance.HURRY_KOTO} лепесток за минуту. Сколько монет даёт лепесток, если потратить его на это и если на дождь, когда засеяны все открытые участки:\n")
+        appendLine(table(listOf("Время", "Участков", "Дорастить: " + "самое дорогое из открытого", "Дождь"), marks(end).map { t -> val p = main.at(t).s; listOf(time(t), "${p.plots.count { it.open }}", (Farm.known(p).last().minute / Balance.HURRY_KOTO).f(), rainRate(p).f()) }))
+        appendLine("То есть это каприз, а не способ заработать: дождь выгоднее уже с десятком участков. Зато созреет ровно то, чего не хватает прямо сейчас.\n")
+        appendLine("Заказ и просьба: ${Balance.CALL_KOTO} лепесток за минуту. Та же игра, но бот зовёт следующий заказ каждый раз, как в амбаре набралось на него, а никто не просит, — раньше дождя и всего прочего. Строки — лепестков за минуту.\n")
+        val calls = Balance.CALL_KOTO
+        fun best(w: Way) = List(5) { play(w, 900, it) }.map { it.levels.getValue(Neighbour.TANAKA).getOrNull(4) ?: 901 }.sorted()[2].let { if (it > 900) "—" else time(it) }
+        fun row(name: String, w: Way) = Games(w).let { g1 -> listOf(name, time(g1.all), "${g1.earned(120)}", "${g1.earned(240)}", "${g1.runs.map { r -> r.points.last().let { p -> p.called * 100.0 / p.petals } }.average().roundToInt()}%", best(w)) }
+        appendLine(table(listOf("За минуту", "Все растения", "Монет за 2 часа", "за 4 часа", "Лепестков на это", "Танака: 5-й уровень"), listOf(row("не звать", MAIN)) + listOf(1, 2, 3, 4, 6).map { x -> callKoto(x) { row(mark(x, x == calls), HASTY) } }))
+        appendLine("Ферму это не разгоняет ни при какой цене: обычно не хватает урожая, а не заказов, и лепестки нужнее на дождь. Быстрее растёт только дружба. Поэтому цена самая простая, одна на всё: лепесток за минуту.\n")
+
+        appendLine("## 12. Происшествия\n\nПриз — столько, сколько вся ферма даёт за ${Balance.TROUBLE_MINUTES.f(0)} минуту; случаются раз в ${Balance.TROUBLE_EVERY_MS.first / 60_000}–${Balance.TROUBLE_EVERY_MS.last / 60_000} минуты на ферме.\n")
         appendLine(table(listOf("Время", "Приз, монет", "К доходу"), marks(end).drop(1).map { t -> val p = main.at(t); val q = main.at(t - 30); val inc = (p.earned - q.earned) / 30.0; val prize = maxOf(10.0, Farm.minute(p.s) * Balance.TROUBLE_MINUTES)
             listOf(time(t), "${prize.roundToInt()}", "+${(prize / ((Balance.TROUBLE_EVERY_MS.first + Balance.TROUBLE_EVERY_MS.last) / 120_000.0) * FARM_MIN / CYCLE / inc * 100).roundToInt()}%") }))
     }

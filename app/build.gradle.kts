@@ -11,8 +11,8 @@ android {
         applicationId = "angr.yaponskiyfarmer"   // can't be changed once the app is in a store
         minSdk = 26          // Android 8.0
         targetSdk = 36
-        versionCode = 25         // each upload to Google Play — one more (docs/RELEASE.md)
-        versionName = "0.13.0"
+        versionCode = 27         // each upload to Google Play — one more (docs/RELEASE.md)
+        versionName = "0.15.0"
     }
     buildTypes {
         release {

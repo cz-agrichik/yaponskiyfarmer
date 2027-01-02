@@ -87,8 +87,6 @@ data class Save(
     /** How many of the [bought] squares were paid for with petals; the rest — with coins. The two prices rise apart. */
     val boughtKoto: Int = 0,
     // since 0.9
-    /** The sentences learnt, by their text: the same levels as the words'. */
-    val phrases: Map<String, WordState> = emptyMap(),
     // since 0.9.1
     /** Cards in a round. */
     val cards: Int = Balance.CARDS,
@@ -116,6 +114,11 @@ data class Save(
     // since 0.13
     /** What the family has got for petals, and which of the three: Style.id. */
     val treats: Map<Treat, String> = emptyMap(),
+    // since 0.14
+    /** The patterns of sentences, by Pattern.id: the same levels as the words'. Before that the sentences themselves were learnt. */
+    val patterns: Map<String, WordState> = emptyMap(),
+    /** The player's own number: who goes by which way through the letters, words and lessons (Ways). 0 — not drawn yet. */
+    val seed: Int = 0,
 ) {
     fun pace(k: Strand): Pace = plan[k] ?: Pace.NORMAL
     fun learns(k: Strand): Boolean = pace(k) != Pace.OFF
@@ -127,7 +130,7 @@ data class Save(
     fun finished(lesson: Boolean): Save = copy(rounds = rounds + 1, lessonAt = if (lesson) Course.units(this) else lessonAt)
 
     /** The farm from the very beginning; everything learnt, the stories read and the choice of what to study stay. */
-    fun newGame() = Save(words = words, signs = signs, lessons = lessons, wanted = wanted, off = off, read = read, script = script, plan = plan, rounds = rounds, name = name, language = language, kanji = kanji, phrases = phrases, cards = cards, letters = letters, lessonAt = lessonAt, aloud = aloud, met = met)
+    fun newGame() = Save(words = words, signs = signs, lessons = lessons, wanted = wanted, off = off, read = read, script = script, plan = plan, rounds = rounds, name = name, language = language, kanji = kanji, patterns = patterns, seed = seed, cards = cards, letters = letters, lessonAt = lessonAt, aloud = aloud, met = met)
     /** As after the installation: only who plays stays, that is no progress. */
     fun wiped() = Save(name = name, language = language)
 
@@ -143,7 +146,7 @@ data class Save(
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {
-        const val VERSION = 15
+        const val VERSION = 16
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         /** null — the text is not a save (or not of this field's size). */
         fun fromJson(text: String): Save? =
@@ -192,7 +195,7 @@ data class Save(
             // 0.9 → 0.9.1: nothing waits for its time any more, the fourth level is the last one
             if (s.version < 9) {
                 fun top(m: Map<String, WordState>) = m.mapValues { (_, w) -> WordState(w.level.coerceIn(1, Balance.LEARNT)) }
-                s = s.copy(version = 9, signs = top(s.signs), words = top(s.words), kanji = top(s.kanji), phrases = top(s.phrases))
+                s = s.copy(version = 9, signs = top(s.signs), words = top(s.words), kanji = top(s.kanji))
             }
             // 0.9.2 → 0.9.3: the lesson about the order of strokes is gone; the way to the next lesson is counted from here
             if (s.version < 10) s = s.copy(version = 10, lessons = s.lessons - "strokes", lessonAt = Course.units(s))
@@ -206,6 +209,8 @@ data class Save(
             if (s.version < 14) s = s.copy(version = 14)
             // 0.12 → 0.13: the neighbours want some petals, too; what they ask for now stays as it is
             if (s.version < 15) s = s.copy(version = 15)
+            // 0.13 → 0.14: patterns instead of sentences; they were a part of grammar before, and as often as it they stay
+            if (s.version < 16) s = s.copy(version = 16, plan = s.plan[Strand.GRAMMAR]?.let { s.plan + (Strand.PATTERNS to it) } ?: s.plan)
             return s
         }
         private val LEVELS_0_11 = listOf(40, 200, 700, 2000, 5000)
@@ -312,6 +317,13 @@ object Farm {
     fun rain(s: Save, now: Long): Save? {
         if (s.koto < Balance.RAIN_KOTO || growing(s, now) == 0 || rainWait(s, now) > 0) return null
         return s.copy(koto = s.koto - Balance.RAIN_KOTO, rains = s.rains + 1, rainedAt = now, plots = s.plots.map { p -> if (p.sownAt == null) p else p.copy(sownAt = p.sownAt - Balance.RAIN_MS) })
+    }
+
+    /** One square gets ripe at once: a whim, and it costs more than the rain would. */
+    fun hurry(s: Save, i: Int, now: Long): Save? {
+        if (look(s, i, now) != Look.GROWING) return null
+        val p = s.plots[i]; val price = Balance.hurryKoto(msLeft(s, p, now))
+        return if (s.koto < price) null else s.copy(koto = s.koto - price, plots = s.plots.with(i, p.copy(sownAt = now - growMs(s, p.bed!!))))
     }
 
     // ---------------------------------------------------------------- grandma

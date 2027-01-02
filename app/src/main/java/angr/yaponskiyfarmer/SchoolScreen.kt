@@ -13,22 +13,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import angr.yaponskiyfarmer.core.art.Art
 import angr.yaponskiyfarmer.core.help.GrammarPoint
 import angr.yaponskiyfarmer.core.help.N5
 import angr.yaponskiyfarmer.core.learn.*
-import angr.yaponskiyfarmer.core.learn.Level.Stop
 import angr.yaponskiyfarmer.core.school.Lesson
 import angr.yaponskiyfarmer.core.school.Mood
 
 private val Board = Color(0xFFFFF8EC)
-private fun color(k: Strand) = when (k) { Strand.HIRAGANA -> Pink; Strand.KATAKANA -> Sky; Strand.WORDS -> Leaf; Strand.GRAMMAR -> Gold; Strand.KANJI -> Violet; Strand.IDEAS -> Color(0xFFE88F5A) }
+/** The patterns of sentences. */
+val Teal = Color(0xFF3FA89B)
+private fun color(k: Strand) = when (k) { Strand.HIRAGANA -> Pink; Strand.KATAKANA -> Sky; Strand.WORDS -> Leaf; Strand.GRAMMAR -> Gold; Strand.KANJI -> Violet; Strand.PATTERNS -> Teal; Strand.IDEAS -> Color(0xFFE88F5A) }
 
 /** A page on cream paper: the school and the settings. */
 @Composable
@@ -58,13 +58,27 @@ fun SchoolScreen(m: GameModel) = Page(Texts.school, null, m, "school") {
         Column(horizontalAlignment = Alignment.CenterHorizontally) { Label(Texts.study, 19.sp, bold = true, color = Color.White); Label(Texts.task(task), 14.sp, color = Color.White, align = TextAlign.Center) }
     } else Label(Texts.task(task), 16.sp, bold = true, color = LeafDark, modifier = Modifier.padding(start = 4.dp))
 
+    Goals(m)
     PlanCard(m)
-    val road = remember(s.plan) { Level.road(s) }
-    if (road.isNotEmpty()) {
-        Label(Texts.road, 19.sp, bold = true, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-        Label(Texts.roadAbout, 14.sp, color = InkSoft, modifier = Modifier.padding(horizontal = 4.dp))
-        val here = road.indexOfFirst { !Level.done(it, s) }
-        Column { road.forEachIndexed { i, x -> StopRow(m, x, here = i == here, last = i == road.size - 1) } }
+    val talks = remember(s) { Level.talks(s) }
+    for ((name, list) in listOf(Texts.talksNow to talks.ready, Texts.talksLater to talks.later, Texts.talksDone to talks.done)) if (list.isNotEmpty()) {
+        Label(name, 19.sp, bold = true, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+        for (l in list) LessonRow(m, l)
+    }
+}
+
+/** What we are going to, and what is still between us and it: that is why just these letters and words come now. */
+@Composable
+private fun Goals(m: GameModel) {
+    val way = remember(m.save) { Ways.of(m.save) }
+    if (way.goals.isEmpty()) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Label(Texts.goals, 19.sp, bold = true)
+        Label(Texts.goalsAbout, 14.sp, color = InkSoft)
+        for (g in way.goals) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(color(g.strand).copy(alpha = .18f)), Alignment.Center) { Label(Texts.strandSign(g.strand), 18.sp, bold = true, color = color(g.strand)) }
+            Column(Modifier.weight(1f)) { Label(Texts.goal(g), 16.sp, bold = true); Label(Texts.missing(way.way(g)), 13.sp, color = InkSoft) }
+        }
     }
 }
 
@@ -77,7 +91,7 @@ private fun PlanCard(m: GameModel) = Column(Modifier.fillMaxWidth().clip(Rounded
     Label(if (stuck) Texts.planLast else Texts.planAbout, 14.sp, bold = stuck, color = if (stuck) Red else InkSoft)
     val on = Strand.taught.filter { s.learns(it) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((name, set) in listOf(Texts.planAll to Strand.taught, Texts.planLetters to listOf(Strand.HIRAGANA, Strand.KATAKANA), Texts.planKanji to listOf(Strand.KANJI), Texts.planWords to listOf(Strand.WORDS), Texts.planLessons to listOf(Strand.IDEAS, Strand.GRAMMAR)))
+        for ((name, set) in listOf(Texts.planAll to Strand.taught, Texts.planLetters to listOf(Strand.HIRAGANA, Strand.KATAKANA), Texts.planKanji to listOf(Strand.KANJI), Texts.planWords to listOf(Strand.WORDS), Texts.planLessons to listOf(Strand.IDEAS, Strand.GRAMMAR, Strand.PATTERNS)))
             (set.size == on.size && set.all { it in on }).let { now ->
                 Label(name, 13.sp, bold = true, color = if (now) Color.White else InkSoft, align = TextAlign.Center, modifier = Modifier.weight(1f).clip(CircleShape).background(if (now) Pink else PinkSoft).clickable(role = Role.Button) { stuck = false; m.learnOnly(set) }.padding(vertical = 8.dp))
             }
@@ -109,38 +123,6 @@ private fun Tile(p: Part, modifier: Modifier, onClick: () -> Unit) = Column(modi
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Label(Texts.strandSign(p.strand), 17.sp, bold = true, color = color(p.strand)); Label(Texts.strand(p.strand), 14.sp, bold = true) }
     Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White)) { Box(Modifier.fillMaxHeight().fillMaxWidth(p.share).clip(CircleShape).background(color(p.strand))) }
     Label("${p.done} из ${p.all}", 13.sp, color = InkSoft)
-}
-
-/** A stop of the road: done, here, ahead. */
-@Composable
-private fun StopRow(m: GameModel, x: Stop, here: Boolean, last: Boolean) {
-    val s = m.save
-    val done = Level.done(x, s)
-    val lesson = (x as? Stop.Talk)?.lesson
-    val open = if (lesson != null) done || lesson.open(s) else done || when (x) { is Stop.Signs -> Gates.shut(x.signs[0], s) == null; is Stop.Kanji -> Glyphs.open(x.list[0], s); else -> false }
-    Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(18.dp)).background(if (here) Color.White else Color.Transparent)
-            .clickable(enabled = open, role = Role.Button) { if (lesson != null) m.openLesson(lesson.id) else if (x is Stop.Signs) m.openAlphabet(x.alphabet) else m.openKanji() }.padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(Modifier.width(30.dp).fillMaxHeight().drawBehind { if (!last) drawLine(if (done) Leaf else Grey, Offset(size.width / 2, size.height / 2), Offset(size.width / 2, size.height), 4.dp.toPx()) }, Alignment.Center) {
-            Box(Modifier.size(if (here) 28.dp else 24.dp).clip(CircleShape).background(if (done) Leaf else if (here) Pink else if (open) Gold else Grey), Alignment.Center) { Label(if (done) "✓" else if (here) "★" else "", 13.sp, bold = true, color = Color.White) }
-        }
-        Column(Modifier.weight(1f).padding(vertical = 9.dp).alpha(if (open || here) 1f else .55f)) {
-            if (here) Label(Texts.youAreHere, 12.sp, bold = true, color = Pink)
-            if (lesson != null) {
-                Label(lesson.title, 16.sp, bold = true)
-                Label(if (open) lesson.about else Texts.needs(lesson, s), 13.sp, color = InkSoft)
-            } else if (x is Stop.Signs) {
-                Label(Texts.signs(x), 16.sp, bold = true, color = color(if (x.alphabet == Alphabet.HIRAGANA) Strand.HIRAGANA else Strand.KATAKANA))
-                Label(Texts.known(x.signs.count { it.text in s.signs }, x.signs.size), 13.sp, color = InkSoft)
-            } else if (x is Stop.Kanji) {
-                Label(Texts.glyphs(x.list), 16.sp, bold = true, color = Violet)
-                Label(Texts.known(x.list.count { it.text in s.kanji }, x.list.size), 13.sp, color = InkSoft)
-            }
-        }
-        if (lesson != null) Box(Modifier.alpha(if (open) 1f else .45f)) { TeacherFace(lesson.teacher, if (done) Mood.HAPPY else Mood.CALM, 42.dp) } else Label(if (x is Stop.Signs) x.signs[0].text else (x as Stop.Kanji).list[0].text, 26.sp, bold = true, color = InkSoft, modifier = Modifier.width(42.dp), align = TextAlign.Center)
-    }
 }
 
 /** The talks about writing, sounds and customs. */
@@ -179,5 +161,53 @@ private fun PointRow(m: GameModel, g: GrammarPoint) {
             next != null -> Label(Texts.lessonLater, 13.sp, color = InkSoft)
             else -> Label(Texts.onlyArticle, 13.sp, color = InkSoft)
         }
+    }
+}
+
+// ---------------------------------------------------------------- the patterns of sentences
+
+/** The pattern itself: [кто] は [кем работает] です. The coloured cells are the places for words. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Formula(m: GameModel, p: Pattern) = FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    for (x in p.pieces) when (x) {
+        is Piece.Fixed -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Label(shown(x.token.ja, m), 19.sp); if (!x.token.ja.isMark) Label(x.token.ja.kiriji, 12.sp, bold = true, color = InkSoft) }
+        is Piece.Slot -> Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Teal.copy(alpha = .16f)).padding(10.dp, 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Label(x.label, 14.sp, bold = true, color = Teal)
+            x.ending?.let { Label("…${shown(it, m)}  ${it.kiriji}", 12.sp, color = InkSoft) }
+        }
+    }
+}
+
+/** All the patterns, by the lessons that explain them: what each is for, how well it is known, an example of the words learnt. */
+@Composable
+fun PatternsScreen(m: GameModel) = Level.part(Strand.PATTERNS, m.save).let { part -> Page(Texts.strand(Strand.PATTERNS), Texts.known(part.done, part.all), m, "patterns") {
+    val s = m.save
+    val task = remember(s) { m.task(Strand.PATTERNS) }
+    if (task != null) Candy({ m.study(task) }, Modifier.fillMaxWidth(), Teal, Color(0xFF2C7F75)) { Label(Texts.task(task), 17.sp, bold = true, color = Color.White, align = TextAlign.Center) }
+    Label(Texts.patternsAbout, 14.sp, color = InkSoft, modifier = Modifier.padding(horizontal = 4.dp))
+    for ((lesson, list) in remember { Patterns.all.groupBy { Gates.of(it).lastOrNull() } }) {
+        Label(lesson?.title ?: Texts.patternsFree, 17.sp, bold = true, color = PinkDark, modifier = Modifier.padding(start = 4.dp))
+        for (p in list) PatternRow(m, p)
+    }
+} }
+
+@Composable
+private fun PatternRow(m: GameModel, p: Pattern) {
+    val s = m.save
+    val level = s.patterns[p.id]?.level ?: 0
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).border(2.dp, if (level >= 4) Leaf.copy(alpha = .6f) else Color.Transparent, RoundedCornerShape(18.dp)).padding(13.dp, 10.dp).alpha(if (level > 0) 1f else .75f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label(p.title, 16.sp, bold = true, modifier = Modifier.weight(1f))
+            if (level > 0) Label(Texts.signLevel(level), 13.sp, bold = level >= 4, color = if (level >= 4) LeafDark else InkSoft)
+        }
+        Formula(m, p)
+        if (level > 0) {
+            val x = remember(p, s.words.size) { PhraseDealer(kotlin.random.Random(p.id.hashCode() + s.words.size), s).phrase(p) }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Board).clickable(enabled = m.voice.ready, role = Role.Button) { m.voice.say(x.say) }.padding(11.dp, 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) { Label(x.tiles.joinToString(" ") { it.kiriji }, 15.sp, bold = true); Label(x.ru, 14.sp, color = InkSoft) }
+                if (m.voice.ready) Icon(Art.soundIcon, 22.dp)
+            }
+        } else if (!Ways.of(s).open(p.item)) Label(Texts.needs(p, s), 13.sp, color = InkSoft)
     }
 }

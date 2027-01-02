@@ -224,13 +224,13 @@ private fun Question(m: GameModel, w: Word, ask: String, toRussian: Boolean, rig
 
 /** After the answer. A right one goes on by itself, a wrong one waits: there is something to read. */
 @Composable
-private fun Verdict(m: GameModel, c: Card, right: Boolean?, ja: String, ru: String, wait: Long = 1300) {
+private fun Verdict(m: GameModel, c: Card, right: Boolean?, ja: String, ru: String, wait: Long = 1300, missed: List<Word> = emptyList()) {
     if (right == null) return
     if (right) LaunchedEffect(Unit) { delay(wait); m.next(c) }
     val praise = remember { Texts.right.random() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Label(if (right) praise else Texts.wrong(ja, ru), 18.sp, bold = true, color = if (right) LeafDark else Red, align = TextAlign.Center)
-        if (!right) Label(Texts.comesBack, 14.sp, color = InkSoft, align = TextAlign.Center)
+        if (!right) Label(if (missed.isEmpty()) Texts.comesBack else Texts.missed(missed), 14.sp, color = InkSoft, align = TextAlign.Center)
         Candy({ m.next(c) }, Modifier.fillMaxWidth(), if (right) Leaf else Pink, if (right) LeafDark else PinkDark) { Label(Texts.next, 19.sp, bold = true, color = Color.White) }
     }
 }
@@ -238,15 +238,18 @@ private fun Verdict(m: GameModel, c: Card, right: Boolean?, ja: String, ru: Stri
 // ---------------------------------------------------------------- sentences
 
 /** As the player can read it: in kanji — if all of them are learnt, otherwise in kana. */
-private fun shown(w: JaWord, m: GameModel) = if (w.parts.all { (text, ruby) -> ruby == null || text.all { "$it" in m.save.kanji } }) w.text else w.kana
+fun shown(w: JaWord, m: GameModel) = if (w.parts.all { (text, ruby) -> ruby == null || text.all { "$it" in m.save.kanji } }) w.text else w.kana
 
-/** The sentence word by word, the kiriji under each. [gloss] — which words are explained, too. */
+/** Written in the kanji the player is learning: then the reading isn't given, it is a part of the question. */
+private fun unaided(w: JaWord, m: GameModel) = Glyphs.unaided(w, m.save).isNotEmpty()
+
+/** The sentence word by word, the kiriji under each. [gloss] — which words are explained, too. [ask] — it is a question: no reading under the kanji that are known. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Sentence(m: GameModel, tokens: List<Token>, gloss: (Token) -> Boolean) = FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Sentence(m: GameModel, tokens: List<Token>, ask: Boolean = false, gloss: (Token) -> Boolean) = FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     for (t in tokens) Column(Modifier.widthIn(max = 150.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Label(shown(t.ja, m), 26.sp)
-        if (!t.ja.isMark) Label(t.ja.kiriji, 14.sp, bold = true, color = InkSoft)
+        if (!t.ja.isMark) Label(if (ask && unaided(t.ja, m)) "？" else t.ja.kiriji, 14.sp, bold = true, color = InkSoft)
         if (gloss(t)) (t.gloss ?: t.particle?.gloss)?.let { Label(it, 12.sp, color = if (t.particle != null) SkyDark else PinkDark, align = TextAlign.Center) }
     }
 }
@@ -259,10 +262,12 @@ private fun ShowPhrase(m: GameModel, c: PhraseCard.Show) {
     Page({ Candy({ m.next(c) }, Modifier.fillMaxWidth()) { Label(Texts.next, 19.sp, bold = true, color = Color.White) } }) {
         Sheet {
             Label(Texts.newPhrase, 15.sp, color = Pink, bold = true)
+            Label(c.phrase.pattern.title, 20.sp, bold = true, align = TextAlign.Center)
+            Formula(m, c.phrase.pattern)
+            Label(Texts.forExample, 14.sp, color = InkSoft)
             Sentence(m, c.phrase.sentence.tokens) { true }
             Label(c.phrase.ru, 20.sp, bold = true, align = TextAlign.Center)
             if (m.voice.ready) SoundButton { m.voice.say(c.phrase.say) }
-            Lessons.byId[c.phrase.lesson]?.let { Label(Texts.fromLesson(it), 13.sp, color = InkSoft) }
         }
     }
 }
@@ -270,14 +275,15 @@ private fun ShowPhrase(m: GameModel, c: PhraseCard.Show) {
 @Composable
 private fun PhraseMeaning(m: GameModel, c: PhraseCard.Meaning) {
     var picked by remember { mutableStateOf<Phrase?>(null) }
+    var missed by remember { mutableStateOf<List<Word>>(emptyList()) }
     LaunchedEffect(Unit) { m.voice.say(c.phrase.say) }
     val right = picked?.let { it === c.phrase }
-    Page({ Verdict(m, c, right, c.phrase.tiles.joinToString(" ") { it.kiriji }, c.phrase.ru, 1700) }, body = {
-        Answers(c.options, c.phrase, picked, { it.ru }, lines = true) { picked = it; m.answer(it === c.phrase) }
+    Page({ Verdict(m, c, right, c.phrase.tiles.joinToString(" ") { it.kiriji }, c.phrase.ru, 1700, missed) }, body = {
+        Answers(c.options, c.phrase, picked, { it.ru }, lines = true) { picked = it; missed = if (it === c.phrase) emptyList() else c.phrase.missed(it); m.answer(it === c.phrase, missed = missed) }
     }) {
         Sheet {
             Label(Texts.phraseMeans, 15.sp, color = Pink, bold = true)
-            Sentence(m, c.phrase.sentence.tokens, if (right == false) ({ true }) else stranger(m))
+            Sentence(m, c.phrase.sentence.tokens, right == null, if (right == false) ({ true }) else stranger(m))
             if (m.voice.ready) SoundButton { m.voice.say(c.phrase.say) }
         }
     }
@@ -288,17 +294,18 @@ private fun PhraseMeaning(m: GameModel, c: PhraseCard.Meaning) {
 private fun PhraseBuild(m: GameModel, c: PhraseCard.Build) {
     var taken by remember { mutableStateOf<List<Int>>(emptyList()) }
     var right by remember { mutableStateOf<Boolean?>(null) }
+    var missed by remember { mutableStateOf<List<Word>>(emptyList()) }
     val need = c.phrase.tiles.size
-    Page({ Verdict(m, c, right, c.phrase.tiles.joinToString(" ") { it.kiriji }, c.phrase.ru, 2200) }, body = {
+    Page({ Verdict(m, c, right, c.phrase.tiles.joinToString(" ") { it.kiriji }, c.phrase.ru, 2200, missed) }, body = {
         FlowRow(Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(20.dp)).background(when (right) { true -> LeafSoft; false -> RedSoft; null -> Color(0xFFFBDDE5) }).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            for (i in taken) WordTile(m, c.tiles[i], true) { if (right == null) taken = taken - i }
+            for (i in taken) WordTile(m, c.tiles[i], true, right == null) { if (right == null) taken = taken - i }
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             c.tiles.forEachIndexed { i, t ->
-                WordTile(m, t, i !in taken) {
+                WordTile(m, t, i !in taken, right == null) {
                     if (right == null && i !in taken && taken.size < need) {
                         taken = taken + i
-                        if (taken.size == need) { val ok = c.phrase.same(taken.map { c.tiles[it] }); right = ok; m.answer(ok); m.voice.say(c.phrase.say) }
+                        if (taken.size == need) { val order = taken.map { c.tiles[it] }; val ok = c.phrase.same(order); if (!ok) missed = c.phrase.missed(order); right = ok; m.answer(ok, missed = missed); m.voice.say(c.phrase.say) }
                     }
                 }
             }
@@ -315,9 +322,9 @@ private fun PhraseBuild(m: GameModel, c: PhraseCard.Build) {
 
 /** A word on a tile; taken away it leaves its place empty, so that the others don't jump. */
 @Composable
-private fun WordTile(m: GameModel, w: JaWord, here: Boolean, onClick: () -> Unit) = Column(
+private fun WordTile(m: GameModel, w: JaWord, here: Boolean, ask: Boolean, onClick: () -> Unit) = Column(
     Modifier.clip(RoundedCornerShape(16.dp)).background(if (here) Color.White else Color(0x22FFFFFF)).clickable(enabled = here, role = Role.Button, onClick = onClick).padding(12.dp, 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
-) { Label(shown(w, m), 20.sp, color = if (here) Ink else Color.Transparent); Label(w.kiriji, 13.sp, bold = true, color = if (here) InkSoft else Color.Transparent) }
+) { Label(shown(w, m), 20.sp, color = if (here) Ink else Color.Transparent); Label(if (ask && unaided(w, m)) "？" else w.kiriji, 13.sp, bold = true, color = if (here) InkSoft else Color.Transparent) }
 
 // ---------------------------------------------------------------- the end
 
@@ -336,6 +343,6 @@ private fun Summary(m: GameModel, r: Round) = Page({
             Label(signs.joinToString("  "), 38.sp, align = TextAlign.Center)
         }
         if (r.newWords.isNotEmpty()) { Label(Texts.newWords, 15.sp, color = InkSoft); for (w in r.newWords) Label("${full(w)} — ${w.ru}", 17.sp, align = TextAlign.Center) }
-        if (r.newPhrases.isNotEmpty()) { Label(Texts.newPhrases, 15.sp, color = InkSoft); for (p in r.newPhrases) Label("${p.tiles.joinToString(" ") { it.kiriji }} — ${p.ru}", 16.sp, align = TextAlign.Center) }
+        if (r.newPhrases.isNotEmpty()) { Label(Texts.newPhrases, 15.sp, color = InkSoft); for (p in r.newPhrases) { Label(p.pattern.title, 16.sp, bold = true, align = TextAlign.Center); Label("${p.tiles.joinToString(" ") { it.kiriji }} — ${p.ru}", 15.sp, color = InkSoft, align = TextAlign.Center) } }
     }
 }

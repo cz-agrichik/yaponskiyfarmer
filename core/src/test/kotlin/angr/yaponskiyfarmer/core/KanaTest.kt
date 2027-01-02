@@ -21,24 +21,33 @@ class KanaTest {
         }
         // tasks by sound must have one answer
         for (a in Alphabet.entries) assertEquals(104, Kana.of(a).map { it.ask }.toSet().size)
-        assertEquals("いますかし", Kana.next(Alphabet.HIRAGANA, Save(lessons = taken), 5).joinToString("") { it.text })
     }
 
-    /** The signs go by the words they make: every sign once, a voiced one after its plain one, twins apart — and new words to read all the time. */
+    /** The signs go by the words they make — and there is no list of them: a voiced one after its plain one, katakana after the same sound in hiragana, twins not together, new words to read all the time. */
     @Test fun order() {
-        val base = "がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ" zip "かきくけこさしすせそたちつてとはひふへほはひふへほ"
-        for (a in Alphabet.entries) {
-            val l = Kana.order.getValue(a); assertEquals(Kana.of(a).toSet(), l.toSet()); assertEquals(104, l.size)
-            fun at(c: Char) = l.indexOfFirst { it.text == "${if (a == Alphabet.HIRAGANA) c else c + 0x60}" }
-            for ((v, p) in base) assertTrue("$v before $p", at(v) > at(p))
-            for ((i, x) in l.withIndex()) if (x.kind != KanaKind.SMALL) for (y in l.subList(maxOf(0, i - 2), i)) assertFalse("${x.text} next to ${y.text}", y.text in Kana.alike(x) && !(x.kind == KanaKind.VOICED && y.kind == KanaKind.PLAIN && (x.text[0] - y.text[0]) in 1..2))
+        fun go(seed: Int): List<Sign> {
+            var s = Save(met = true, tutorial = Tutorial.OVER, lessons = taken, seed = seed); val out = ArrayList<Sign>()
+            while (true) {
+                // five in play, the eldest is learnt when the next one comes
+                val play = out.takeLast(4).map { it.text }; s = s.copy(signs = out.associate { it.text to WordState(if (it.text in play) 2 else 4) })
+                val x = Ways.of(s).next(Kana.all.map { it.item }) ?: if (play.any { s.signs.getValue(it).level < 4 }) Ways.of(s.copy(signs = out.associate { it.text to WordState(4) })).next(Kana.all.map { it.item }) ?: break else break
+                out += Kana.byText.getValue(x.key)
+            }
+            return out
         }
+        val base = "がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ" zip "かきくけこさしすせそたちつてとはひふへほはひふへほ"
         fun words(l: List<Sign>) = Save(signs = l.associate { it.text to WordState() }).let { s -> Words.n5.count { it.kana.length > 1 && Kana.readable(it.kana, s) } }
-        val l = Kana.order.getValue(Alphabet.HIRAGANA); val rows = Kana.of(Alphabet.HIRAGANA)
-        println("Слов можно прочитать: " + listOf(5, 10, 15, 20, 25, 30, 40, 50, 60, 71).joinToString { "$it — ${words(l.take(it))} (рядами ${words(rows.take(it))})" })
-        assertTrue(words(l.take(5)) >= 5); assertTrue(words(l.take(25)) > 150); for (n in listOf(15, 20, 25, 30, 40, 50)) assertTrue("$n", words(l.take(n)) > words(rows.take(n)))
-        println("Знакомство: " + l.take(71).mapIndexed { i, x -> "${x.text} ${Kana.example(x, Save(signs = l.take(i).associate { it.text to WordState() }))?.kana}" })
-        println("Знакомство: " + Kana.order.getValue(Alphabet.KATAKANA).let { k -> k.take(71).mapIndexed { i, x -> "${x.text} ${Kana.example(x, Save(signs = (l + k.take(i)).associate { it.text to WordState() }))?.kana}" } })
+        val rows = Kana.of(Alphabet.HIRAGANA); var twins = 0; val better = HashMap<Int, Int>()
+        for (seed in 1..5) {
+            val l = go(seed); assertEquals(Kana.all.toSet(), l.toSet()); assertEquals(208, l.size)
+            fun at(x: String) = l.indexOfFirst { it.text == x }
+            for ((v, p) in base) { assertTrue("$v before $p", at("$v") > at("$p")); assertTrue(at(Kana.kata("$v")) > at(Kana.kata("$p"))) }
+            for (x in Kana.of(Alphabet.KATAKANA)) assertTrue("${x.text} before its sound", at(x.text) > at(Kana.hira(x.text)))
+            for ((i, x) in l.withIndex()) if (x.kind != KanaKind.SMALL) twins += l.subList(maxOf(0, i - 3), i).count { y -> y.text in Kana.alike(x) }
+            for (n in listOf(25, 30, 40)) better.merge(n, words(l.take(n)) - words(rows.take(n)), Int::plus)
+            println("Буквы игрока $seed: ${l.take(50).joinToString("") { it.text }}; слов можно прочитать: ${listOf(10, 20, 30, 50).joinToString { "$it — ${words(l.take(it))}" }}")
+        }
+        println("Похожих рядом у пяти игроков: $twins; слов больше, чем рядами: $better"); assertTrue("$twins", twins <= 30); assertTrue("$better", better.values.all { it > 0 })
     }
 
     @Test fun readable() {

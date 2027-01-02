@@ -59,6 +59,13 @@ object Balance {
     const val RAIN_MS = 3 * 60_000L    // rice is ripe at once
     const val RAIN_WAIT_MS = 60_000L   // from one rain to the next
 
+    // for the impatient: petals instead of waiting, so many for each minute left, a minute begun counts. docs/balance-report.md, 11
+    var HURRY_KOTO = 1               // one square gets ripe at once
+    var CALL_KOTO = 1                // an order from the town or a friend's wish comes at once
+    private fun minutes(ms: Long) = ((ms + 59_999) / 60_000).toInt()
+    fun hurryKoto(ms: Long) = minutes(ms) * HURRY_KOTO
+    fun callKoto(ms: Long) = minutes(ms) * CALL_KOTO
+
     // small troubles on the farm: they happen only while the player is looking at it
     val TROUBLE_EVERY_MS = 120_000L..240_000L
     const val TROUBLE_MINUTES = 1.0    // the prize: what the whole field gives in so many minutes
@@ -68,20 +75,25 @@ object Balance {
     val CARDS_CHOICE = listOf(5, 10, 15, 20, 30)
     /** Learnt for good: it doesn't come any more. Until then a thing is in play, it may come in any round. */
     const val LEARNT = 4
-    /** Signs, words and kanji learnt to one lesson, on the whole. The player said: something like that, we'll see. */
+    /** Signs, words, kanji and patterns learnt to one lesson, on the whole. The player said: something like that, we'll see. */
     const val UNITS_PER_LESSON = 25
+    /** …and not fewer than this between two of them, unless nothing else is left to do. */
+    const val UNITS_AT_LEAST = 16
     // how many things may be in play at once; a new one comes when another is learnt
     const val PLAY_SIGNS = 5         // the player's own number — Save.letters
     val PLAY_SIGNS_CHOICE = listOf(3, 5, 8, 12, 20)
     const val PLAY_WORDS = 5
     const val PLAY_KANJI = 3
-    const val PLAY_PHRASES = 3
+    const val PLAY_PATTERNS = 3
     /** How often letters and words come, one against the other; it depends on how many letters are learnt. */
     fun lettersToWords(learnt: Int): Pair<Float, Float> = if (learnt < 12) 1f to 0f else if (learnt < 24) 2f to 1f else if (learnt < 36) 1f to 1f else 1f to 2f
-    /** Kanji join in when so many letters of hiragana have come. */
-    const val KANJI_AFTER = 40
-    /** Kanji and sentences come besides: each one card to so many letters and words. */
-    const val ASIDE = 5
+    /** How many goals we go to at once, and how much more what lies on the way to each of them is wanted than the rest (Ways). By itself a thing is wanted from 0 to 1. */
+    val GOALS = listOf(2f, 1.2f, .7f)
+    /** Kanji and patterns come besides: one card to so many letters and words. But most of the sentences come in the turn of the words: see FAMILIAR. */
+    const val PER_KANJI = 5
+    const val PER_PHRASE = 2
+    /** From this level on a word may stand in a sentence, and is asked there: recognised by itself, then used, then spelt — or used once more. */
+    const val FAMILIAR = 2
     /** Letters on the table when a word of [letters] is put together: enough not to be guessed, few enough to be looked over — two rows, three for a long word. */
     fun tiles(letters: Int) = maxOf((letters + 4).coerceIn(8, 12), letters + 2)
     const val KOTO_ANSWER = 5        // a right answer

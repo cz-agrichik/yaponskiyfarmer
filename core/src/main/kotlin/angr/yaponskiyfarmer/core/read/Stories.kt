@@ -61,24 +61,20 @@ object Stories {
     private val gap = Regex("\\s+(?=[^\\u0400-\\u04FF\\s])")
     private val shape = Regex("([^={]+)(?:=([^{]*))?(?:\\{([^}]*)\\})?")
 
-    private fun sentence(line: String): List<Token> = line.split(gap).map { piece ->
+    private fun sentence(line: String): List<Token> = line.split(gap).map { runCatching { token(it) }.getOrElse { e -> error("${e.message}: $line") } }
+    /** 食[た]べます=ест{食べる;masu} */
+    internal fun token(piece: String): Token {
         val (jp, gloss, lemma) = (shape.matchEntire(piece) ?: error("Не разобрать «$piece»")).destructured
         val ja = Ja.word(jp)
         val particle = Particles.all[ja.text]
-        when {
+        return when {
             ja.isMark -> Token(ja, null, null, null, null)
             lemma == "-" || particle != null -> Token(ja, gloss.ifEmpty { null }, null, null, particle)
             lemma.isNotEmpty() -> {
                 val (key, form) = lemma.split(';')
-                Token(ja, gloss, find(key) ?: error("Нет слова «$key» в колодах: $line"), Form.of(form), null)
+                Token(ja, gloss, Words.find(key), Form.of(form), null)
             }
-            else -> Token(ja, gloss, find("${ja.text}:${ja.kana}") ?: find(ja.kana) ?: error("Нет слова «${ja.text}» в колодах: $line"), null, null)
+            else -> Token(ja, gloss, Words.find("${ja.text}:${ja.kana}", ja.kana), null, null)
         }
-    }
-
-    /** «行く», «元気:げんき» or just kana. */
-    private fun find(key: String): Word? {
-        val f = key.split(':')
-        return if (f.size == 2) Words.all.firstOrNull { it.kanji == f[0] && it.kana == f[1] } else Words.all.firstOrNull { it.kanji == key } ?: Words.all.firstOrNull { it.kana == key }
     }
 }

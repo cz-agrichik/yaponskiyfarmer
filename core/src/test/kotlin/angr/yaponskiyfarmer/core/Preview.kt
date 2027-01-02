@@ -134,7 +134,7 @@ object Preview {
             for ((i, x) in Treats.page(Treat.TATAMI).styles.withIndex()) at(1000f + i * 5, 90f + i * 560, 1.2f) { draw(Home.sample(x.id)) }
         }
         // the lessons' blackboards, as LessonScreen puts them together
-        for ((k, id) in listOf("syllables", "hiragana", "combos", "scripts", "desu", "not", "kore", "verb", "where", "adjectives", "home", "katakana").withIndex()) image(720, 700, File(dir, "class${k.toString().padStart(2, '0')}.png")) {
+        for ((k, id) in listOf("syllables", "hiragana", "combos", "scripts", "desu", "not", "kore", "verb", "where", "adjectives", "home", "katakana", "clock", "which", "te-sound", "was", "sides", "because", "may", "want").withIndex()) image(720, 700, File(dir, "class${k.toString().padStart(2, '0')}.png")) {
             val l = Lessons.byId.getValue(id); val x = l.scenes.flatMap { it.says }.filter { it.board != null }.maxBy { it.board!!.rows.size * 10 + it.board!!.rows.maxOf { r -> r.size } }
             scale(2.0, 2.0); classroom(l.teacher, x, 360f, 350f)
         }

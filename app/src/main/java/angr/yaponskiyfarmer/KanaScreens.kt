@@ -45,12 +45,13 @@ fun AlphabetScreen(m: GameModel) = Column(Modifier.fillMaxSize().background(Pink
             Box(Modifier.weight(1f).clip(CircleShape).background(if (x == a) Pink else Color.Transparent).clickable(role = Role.Button) { m.alphabet = x }.padding(10.dp), Alignment.Center) { Label(name, 16.sp, bold = true, color = if (x == a) Color.White else InkSoft) }
     }
     val task = remember(s, a) { m.task(a.strand) }
-    val next = remember(s, a) { (Kana.order.getValue(a).filter { x -> s.signs[x.text]?.learnt == false } + Kana.next(a, s, Course.room(a.strand, s).coerceAtLeast(0))).toSet() }
+    val next = remember(s, a) { (Kana.of(a).filter { x -> s.signs[x.text]?.learnt == false } + listOfNotNull((Course.fresh(a.strand, s, listOf(a.strand)) as? SignCard)?.sign?.takeIf { Course.room(a.strand, s) > 0 })).toSet() }
     // a lesson goes before the next signs
-    val lesson = if (task == null) Kana.waits(a, s)?.let { Lessons.byId.getValue(it) } else null
+    val lesson = if (task == null) remember(s, a) { Ways.of(s).lesson(Course.items(a.strand, s)) }?.let { Lessons.byId.getValue(it.key) } else null
     val wide = Modifier.padding(top = 10.dp).widthIn(max = 480.dp).fillMaxWidth()
     if (lesson != null) Candy({ if (lesson.open(s)) m.openLesson(lesson.id) else m.openSchool() }, wide, Gold, GoldDark) { Label(Texts.lessonFirst(lesson), 17.sp, bold = true, color = Color.White, align = TextAlign.Center) }
     else if (task != null) Candy({ m.study(task) }, wide) { Label(Texts.task(task), 18.sp, bold = true, color = Color.White, align = TextAlign.Center) }
+    else Label(Texts.waits(a.strand, s), 15.sp, color = InkSoft, align = TextAlign.Center, modifier = wide)
     Column(Modifier.weight(1f).widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         for ((kind, list) in Kana.of(a).groupBy { it.kind }) {
             if (kind != KanaKind.PLAIN) Label(if (kind == KanaKind.VOICED) Texts.voiced else Texts.small, 15.sp, bold = true, color = PinkDark, modifier = Modifier.padding(top = 10.dp, start = 4.dp))

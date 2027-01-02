@@ -49,7 +49,7 @@ class LearnTest {
     @Test fun pool() {
         val rice = Words.all.first { it.kanji == "田んぼ" }
         val s = Save(wanted = listOf(rice.id), off = setOf("start"))
-        assertEquals(rice, Study.fresh(s.only(Strand.WORDS), 1).single())
+        assertEquals(rice, Study.next(s.only(Strand.WORDS)))
         assertTrue(Study.pool(s).none { it in FIRST })
         assertTrue("words of the stories don't come unasked", rice !in Study.pool(Save()))
     }

@@ -1,10 +1,8 @@
 package angr.yaponskiyfarmer.core.school
 
-import angr.yaponskiyfarmer.core.Data
+import angr.yaponskiyfarmer.core.Tongue
 import angr.yaponskiyfarmer.core.game.Save
-import angr.yaponskiyfarmer.core.learn.Alphabet
-import angr.yaponskiyfarmer.core.learn.Kana
-import angr.yaponskiyfarmer.core.learn.Strand
+import angr.yaponskiyfarmer.core.learn.*
 import angr.yaponskiyfarmer.core.read.Ja
 import angr.yaponskiyfarmer.core.read.JaWord
 
@@ -37,61 +35,65 @@ class Ask(val told: Pair<String, String>, val secret: Pair<String, String>)
 /** A few lines of the teacher and, perhaps, a choice or the question about the name after them. Without them — on to [to] or to the next scene. */
 class Scene(val label: String?, val says: List<Say>, val choice: Choice?, val to: String?, val ask: Ask? = null)
 
-/** What has to be known before a lesson. */
-sealed interface Need {
-    fun met(s: Save): Boolean
-    /** What the player has switched off at school asks for nothing. */
-    class Lesson(val id: String) : Need { override fun met(s: Save) = id in s.lessons || !s.learns(Lessons.byId.getValue(id).strand) }
-    /** So many hiragana signs. */
-    class Signs(val n: Int) : Need { override fun met(s: Save) = have(s) >= n || !s.learns(Strand.HIRAGANA); fun have(s: Save) = Kana.of(Alphabet.HIRAGANA).count { it.text in s.signs } }
-    class Words(val n: Int) : Need { override fun met(s: Save) = s.words.size >= n || !s.learns(Strand.WORDS) }
-    /** So many kanji. */
-    class Kanji(val n: Int) : Need { override fun met(s: Save) = s.kanji.size >= n || !s.learns(Strand.KANJI) }
-}
-
-/** A lesson: a short talk with a teacher about one thing that practice alone won't explain. [words] come first in the cards afterwards, [help] — where to read more; [opens] — what doesn't come before it, except [free] (see Gates). */
+/**
+ * A lesson: a short talk with a teacher about one thing that practice alone won't explain. [needs] — what it stands on: the words of its sentences, the talks it refers to.
+ * [opens] — what doesn't come before it, except [free]; [patterns] — the sentences it explains (see Gates). [brings] — the words and [terms] — the notions that are new here: nobody may use them earlier.
+ * [words] come first in the cards afterwards, [help] — where to read more.
+ */
 class Lesson(
     val id: String, val group: String, val title: String, val teacher: Teacher, val about: String,
     val needs: List<Need>, val words: List<String>, val help: List<String>, val scenes: List<Scene>, val opens: List<String> = emptyList(), val free: List<String> = emptyList(),
+    val patterns: List<String> = emptyList(), val brings: List<String> = emptyList(), val terms: List<String> = emptyList(),
 ) {
     fun open(s: Save) = needs.all { it.met(s) }
+    /** All that is said in it and written on the board. */
+    internal val lines: List<Say> get() = scenes.flatMap { c -> c.says + c.choice?.options.orEmpty().flatMap { it.says } }
     /** The subject it belongs to. */
-    val strand: Strand get() = if (group == Lessons.GRAMMAR) Strand.GRAMMAR else Strand.IDEAS
+    val strand: Strand get() = Lessons.strand(group)
     val tests: Int get() = scenes.count { it.choice?.test == true }
 }
 
-/** All the lessons in the order of the study plan, resources/plan/lessons.txt; the talks themselves are in resources/lessons. How to write both is said there. */
+/** All the lessons of the player's language: ru/lessons.txt, the talks themselves are in ru/lessons. How to write both is said there. They stand in no order: see Ways. */
 object Lessons {
     const val GRAMMAR = "Грамматика"
     private const val MEETING = "Знакомство"
-    private val plan: List<Lesson> by lazy { parse(Data.text("plan/lessons.txt"), listOf("hello", "writing", "kanji", "grammar", "culture").joinToString("\n") { Data.text("lessons/$it.txt") }) }
-    val all: List<Lesson> by lazy { plan.filter { it.group != MEETING } }
-    val byId: Map<String, Lesson> by lazy { all.associateBy { it.id } }
+    private val plan: List<Lesson> get() = Tongue.keep("lessons") { parse(Tongue.text("lessons.txt"), listOf("hello", "writing", "kanji", "grammar", "culture").joinToString("\n") { Tongue.text("lessons/$it.txt") }) }
+    val all: List<Lesson> get() = Tongue.keep("lessons: all") { plan.filter { it.group != MEETING } }
+    val byId: Map<String, Lesson> get() = Tongue.keep("lessons: by id") { all.associateBy { it.id } }
     /** Not a lesson but the first meeting with the teacher: nothing is taught there, so it isn't on the list. Goes before everything ([Save.met]). */
-    val hello: Lesson by lazy { plan.single { it.group == MEETING } }
+    val hello: Lesson get() = Tongue.keep("lessons: hello") { plan.single { it.group == MEETING } }
 
-    /** The lesson to go to now: the first one not taken yet whose needs are met; [k] — only of this subject. */
-    fun next(s: Save, k: Strand? = null): Lesson? = all.firstOrNull { it.id !in s.lessons && (if (k == null) s.learns(it.strand) else it.strand == k) && it.open(s) }
+    /** The lessons that may be taken now, in no order; [k] — only of this subject. */
+    fun ready(s: Save, k: Strand? = null): List<Lesson> = all.filter { it.id !in s.lessons && (if (k == null) s.learns(it.strand) else it.strand == k) && it.open(s) }
+    /** The one that leads to where we are going. */
+    fun next(s: Save, k: Strand? = null): Lesson? = ready(s, k).let { l -> Ways.of(s).let { w -> l.maxByOrNull { w.want(it.item) } } }
+
+    /** Has the player been told about it? [term] — one of the notions of the lessons («понятия»). If no lesson speaks about it, or the lessons are off, it isn't a secret. */
+    fun explained(term: String, s: Save): Boolean = all.none { term in it.terms && !it.item.settled(s) }
 
     // ---------------------------------------------------------------- the notation
 
     /** [plan] — what the lessons are and what hangs on them, [talks] — what is said in them. */
     fun parse(plan: String, talks: String): List<Lesson> {
         val scenes = blocks(talks) { it.startsWith("//") }.associate { it[0].drop(3).trim() to it.drop(1) }
-        val out = blocks(plan) { it.startsWith("#") && !it.startsWith("## ") }.map { lines ->
-            val h = lines[0].drop(3).split(';', limit = 4).map { it.trim() }
+        fun head(l: List<String>) = l[0].drop(3).split(';', limit = 4).map { it.trim() }
+        fun fields(l: List<String>) = l.drop(1).associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+        val entries = blocks(plan) { it.startsWith("#") && !it.startsWith("## ") }
+        val strands = entries.associate { head(it)[0] to strand(fields(it)["раздел"].orEmpty()) }
+        val out = entries.map { lines ->
+            val h = head(lines)
             require(h.size == 4) { "В заголовке урока нужны четыре поля: ${lines[0]}" }
-            val fields = lines.drop(1).associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+            val fields = fields(lines)
             (fields.keys - FIELDS).firstOrNull()?.let { error("Урок ${h[0]}: непонятная строка «$it»") }
             fun list(name: String) = fields[name].orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }
             val teacher = Teacher.entries.firstOrNull { it.key == h[2] } ?: error("Нет такого учителя: ${h[2]}")
             val talk = scenes[h[0]] ?: error("Урок ${h[0]} есть в плане, а разговора в lessons нет")
-            Lesson(h[0], fields["раздел"] ?: error("Урок ${h[0]}: без раздела"), h[1], teacher, h[3], list("ждёт").map(::need), list("слова"), list("статьи"), Script(h[0], talk).scenes(), list("открывает"), list("без урока"))
+            Lesson(h[0], fields["раздел"] ?: error("Урок ${h[0]}: без раздела"), h[1], teacher, h[3], list("ждёт").map { need(it, strands) ?: error("Урок ${h[0]}: нет урока $it") } + list("знать").map { Need.One(known(it) ?: error("Урок ${h[0]}: нечего знать под именем $it")) }, list("слова"), list("статьи"), Script(h[0], talk).scenes(), list("открывает"), list("без урока"), list("шаблоны"), list("вводит"), list("понятия"))
         }
         (scenes.keys - out.map { it.id }.toSet()).firstOrNull()?.let { error("Разговор $it есть в lessons, а в плане его нет") }
         return out
     }
-    private val FIELDS = setOf("раздел", "ждёт", "открывает", "без урока", "слова", "статьи")
+    private val FIELDS = setOf("раздел", "ждёт", "знать", "вводит", "понятия", "открывает", "без урока", "шаблоны", "слова", "статьи")
     /** The pieces that begin with «## », without the remarks. */
     private fun blocks(src: String, remark: (String) -> Boolean): List<List<String>> {
         val out = ArrayList<ArrayList<String>>()
@@ -99,12 +101,15 @@ object Lessons {
         return out
     }
 
-    private fun need(t: String): Need = when {
-        t.startsWith("буквы:") -> Need.Signs(t.substringAfter(':').toInt())
-        t.startsWith("слова:") -> Need.Words(t.substringAfter(':').toInt())
-        t.startsWith("кандзи:") -> Need.Kanji(t.substringAfter(':').toInt())
-        else -> Need.Lesson(t)
+    internal fun strand(group: String) = if (group == GRAMMAR) Strand.GRAMMAR else Strand.IDEAS
+    private fun need(t: String, strands: Map<String, Strand>): Need? = when {
+        t.startsWith("буквы:") -> Need.Count(Strand.HIRAGANA, t.substringAfter(':').toInt())
+        t.startsWith("слова:") -> Need.Count(Strand.WORDS, t.substringAfter(':').toInt())
+        t.startsWith("кандзи:") -> Need.Count(Strand.KANJI, t.substringAfter(':').toInt())
+        else -> strands[t]?.let { Need.One(Item(Sort.LESSON, t, it)) }
     }
+    /** か — a letter, 山 — a kanji, 山:やま or neko — a word, шаблон:it-is — a pattern. */
+    internal fun known(t: String): Item? = Kana.byText[t]?.item ?: Words.byId[t]?.item ?: (if (t.startsWith("шаблон:")) Patterns.byId[t.substringAfter(':')]?.item else if (':' in t) Words.look(t)?.item else Glyphs.byText[t]?.item)
 
     /** [ねこ !が います = кошка есть; ほん] — cells through «;», a note after «=», «!» before a word — coloured chalk, は{ха} — read it so. */
     fun row(text: String): List<BoardCell> = text.trim().removePrefix("[").removeSuffix("]").split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { c ->

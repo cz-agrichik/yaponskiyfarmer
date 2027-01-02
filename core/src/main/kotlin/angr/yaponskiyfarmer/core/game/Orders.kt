@@ -42,6 +42,12 @@ object Orders {
 
     fun refuse(s: Save, n: Int, now: Long): Save? = if (s.orders.getOrNull(n)?.let { it.from <= now } != true) null else replace(s, n, now + wait(s))
 
+    /** The next order comes at once, for petals. */
+    fun call(s: Save, n: Int, now: Long): Save? {
+        val o = s.orders.getOrNull(n)?.takeIf { it.from > now } ?: return null; val price = Balance.callKoto(o.from - now)
+        return if (s.koto < price) null else s.copy(koto = s.koto - price, orders = s.orders.toMutableList().also { it[n] = o.copy(from = now) })
+    }
+
     private fun replace(s: Save, n: Int, from: Long): Save {
         val rest = s.copy(orders = s.orders.filterIndexed { i, _ -> i != n })
         return s.copy(orders = s.orders.toMutableList().also { it[n] = make(rest, from) }, ordersMade = s.ordersMade + 1)
