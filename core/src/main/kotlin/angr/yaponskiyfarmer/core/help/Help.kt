@@ -196,7 +196,7 @@ object Help {
             Block.Text("Японский тоже подождёт: что было в игре, на том же месте и продолжится. Штрафов за пропущенные дни нет и не будет."),
             Block.Note("Всё хранится только на этом телефоне. Удалите приложение — пропадёт и прогресс."),
         ) },
-        // the same as the page in the store, https://wisecatchess.com/farmer-privacy.html (chesswisecat/farmer-privacy.html): change both
+        // the same as the page in the store, https://yaponskiy.com/privacy (site/privacy.html): change both
         Article("privacy", "🔒", "Конфиденциальность", GAME) { listOf(
             Block.Text("Игра не собирает данные о детях и взрослых и никому их не передаёт. Разработчик не видит ни имён, ни результатов."),
             Block.Points(
@@ -206,7 +206,7 @@ object Help {
                 "**Резервная копия**: если она включена на телефоне, Android может сохранить данные игры в вашем аккаунте Google. Это делает Android, а не игра.",
                 "**Удалить данные**: «Стереть всё» в [[settings|настройках]], имя стирают там же. Вместе с игрой удаляется всё.",
             ),
-            Block.Text("Полный текст: wisecatchess.com/farmer-privacy.html. Разработчик: ANDREY GRICHIK, support@wisecatchess.com."),
+            Block.Text("Полный текст: yaponskiy.com/privacy. Разработчик: ANDREY GRICHIK, support@yaponskiy.com."),
         ) },
         Article("control", "✋", "Управление", GAME) { listOf(
             Block.Points(

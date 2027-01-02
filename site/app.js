@@ -1,0 +1,14 @@
+const say=document.getElementById('say'),spots=[...document.querySelectorAll('.spot')];
+function tell(b){spots.forEach(s=>s.classList.remove('on'));b.classList.add('on','seen');say.style.left=b.style.left;say.style.top=b.style.top;say.innerHTML='<b lang="ja"></b><i></i> <span></span>';say.children[0].textContent=b.dataset.ja;say.children[1].textContent=b.dataset.yo;say.children[2].textContent=b.dataset.ru}
+spots.forEach(b=>b.onclick=()=>tell(b));tell(spots[2]);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,$=i=>document.getElementById(i);
+const words=[{ru:'друг',yo:'томодати',w:[['と','то'],['も','мо'],['だ','да'],['ち','ти']],x:[['め','мэ'],['で','дэ'],['ろ','ро'],['じ','дзи']]},{ru:'сакура',yo:'сакура',w:[['さ','са'],['く','ку'],['ら','ра']],x:[['き','ки'],['ろ','ро'],['ち','ти']]},{ru:'кот',yo:'нэко',w:[['ね','нэ'],['こ','ко']],x:[['れ','рэ'],['わ','ва'],['に','ни'],['い','и']]}];
+let n=0,at=0;const mix=a=>a.map(v=>[Math.random(),v]).sort((p,q)=>p[0]-q[0]).map(v=>v[1]);
+function start(){const q=words[n];at=0;$('deer').src='img/deer-calm.svg';$('next').hidden=true;$('talk').textContent=`Как по-японски «${q.ru}»? Это «${q.yo}». Нажимайте слоги по порядку.`;$('word').innerHTML=q.w.map(()=>'<span lang="ja"></span>').join('');$('tiles').innerHTML='';
+for(const [k,y] of mix([...q.w,...q.x])){const b=document.createElement('button');b.innerHTML=`<span lang="ja">${k}</span><small>${y}</small>`;b.onclick=()=>tap(b,k,y);$('tiles').append(b)}}
+function tap(b,k,y){const q=words[n];if(at>=q.w.length)return;const [need,ny]=q.w[at];if(k!==need){b.classList.remove('no');void b.offsetWidth;b.classList.add('no');$('talk').textContent=`Это «${y}», а сейчас нужен слог «${ny}».`;return}
+const c=$('word').children[at++];c.textContent=k;c.classList.add('ok');b.disabled=true;if(at<q.w.length){$('talk').textContent=`Верно, «${y}». Дальше «${q.w[at][1]}».`;return}
+$('deer').src='img/deer-happy.svg';petals();$('talk').textContent=n<words.length-1?`Готово! ${q.w.map(v=>v[0]).join('')} читается «${q.yo}» и значит «${q.ru}».`:'Три слова за минуту! В игре их 719.';$('tiles').querySelectorAll('button').forEach(x=>x.disabled=true);$('next').hidden=false;$('next').textContent=n<words.length-1?'Следующее слово':'Ещё раз'}
+$('next').onclick=()=>{n=(n+1)%words.length;start()};
+function petals(){if(calm)return;const r=$('word').getBoundingClientRect();for(let i=0;i<16;i++){const p=new Image();p.src='img/petal.svg';p.className='petal';p.alt='';p.style.left=r.left+Math.random()*Math.min(r.width,360)+'px';p.style.top=r.top+'px';document.body.append(p);const dx=(Math.random()-.5)*340;p.animate([{transform:'none',opacity:1},{transform:`translate(${dx/2}px,${-90-Math.random()*130}px) rotate(160deg)`,opacity:1,offset:.35},{transform:`translate(${dx}px,420px) rotate(520deg)`,opacity:0}],{duration:1900+Math.random()*900,easing:'ease-out'}).onfinish=()=>p.remove()}}
+start();
